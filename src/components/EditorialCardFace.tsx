@@ -22,7 +22,7 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              "linear-gradient(115deg, rgba(10,10,11,0.14) 0%, rgba(10,10,11,0.02) 45%, rgba(10,10,11,0.3) 100%)",
+              "linear-gradient(115deg, rgba(244,239,230,0.12) 0%, rgba(244,239,230,0.02) 45%, rgba(20,18,16,0.18) 100%)",
           }}
         />
       </div>
@@ -32,19 +32,10 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
   if (project.visualKind === "frameread") {
     return (
       <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#EBE2D0] text-[#1D1812]">
-        {/* Warm sunlit paper gradient */}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(135deg, #F8F3E8 0%, #EDE3CF 52%, #DFD1B5 100%)",
-          }}
-        />
-        {/* Full-bleed two-page editorial reader spread */}
         <div className="relative z-10 grid h-full w-full grid-cols-2 divide-x divide-[#1D1812]/12">
-          <div className="flex flex-col justify-between p-4 sm:p-5">
+          <div className="flex flex-col justify-between bg-gradient-to-br from-[#FAF6EE] to-[#EAE0CC] p-4 sm:p-5">
             <div>
-              <div className="font-mono text-[8px] uppercase tracking-[0.2em] text-[#8E6B32]">
+              <div className="font-mono text-[8px] uppercase tracking-[0.2em] text-[#8C6429]">
                 Chapter IV
               </div>
               <div className="mt-1.5 font-serif text-base font-semibold leading-tight sm:text-lg">
@@ -53,35 +44,34 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
               <div className="mt-3 space-y-2">
                 <div className="h-1.5 w-full rounded-full bg-[#1D1812]/16" />
                 <div className="h-1.5 w-11/12 rounded-full bg-[#1D1812]/16" />
-                <div className="h-1.5 w-4/5 rounded-full bg-[#A67C37]/75" />
+                <div className="h-1.5 w-4/5 rounded-full bg-[#9A6F2E]/80" />
                 <div className="h-1.5 w-full rounded-full bg-[#1D1812]/14" />
                 <div className="h-1.5 w-5/6 rounded-full bg-[#1D1812]/14" />
-                <div className="h-1.5 w-3/4 rounded-full bg-[#1D1812]/12" />
               </div>
             </div>
-            <div className="font-mono text-[7px] uppercase tracking-[0.16em] text-[#7D6A4E]">
+            <div className="font-mono text-[7px] uppercase tracking-[0.16em] text-[#6F5D44]">
               EPUB · PDF · Offline
             </div>
           </div>
-          <div className="flex flex-col justify-between bg-[#1B1712] p-4 text-[#F3EDE2] sm:p-5">
+          <div className="flex flex-col justify-between bg-gradient-to-br from-[#E4D7BE] to-[#D2C0A0] p-4 text-[#1D1812] sm:p-5">
             <div>
-              <span className="inline-flex rounded-full border border-[#D4A359]/45 bg-[#D4A359]/15 px-2 py-0.5 font-mono text-[7px] uppercase tracking-[0.16em] text-[#E6C584]">
+              <span className="inline-flex rounded-full bg-[#1D1812] px-2 py-0.5 font-mono text-[7px] uppercase tracking-[0.16em] text-[#F4E4C1]">
                 X-Ray · Ch 1..4
               </span>
-              <div className="mt-2.5 font-serif text-sm font-medium leading-snug sm:text-base">
+              <div className="mt-2.5 font-serif text-sm font-semibold leading-snug sm:text-base">
                 Living Story Bible
               </div>
-              <p className="mt-1.5 text-[9px] leading-relaxed text-[#CFC4B2] sm:text-[10px]">
+              <p className="mt-1.5 text-[9px] leading-relaxed text-[#4A3F31] sm:text-[10px]">
                 Spoiler-safe character index paired with dual-deck mood audio loops.
               </p>
             </div>
-            <div className="space-y-1.5 border-t border-white/10 pt-2.5 font-mono text-[7px] uppercase tracking-[0.15em] text-[#D4A359]">
+            <div className="space-y-1.5 border-t border-[#1D1812]/14 pt-2.5 font-mono text-[7px] uppercase tracking-[0.15em] text-[#6E5225]">
               <div className="flex items-center justify-between">
                 <span>IndexedDB</span>
                 <span>100% Local</span>
               </div>
-              <div className="h-1 w-full overflow-hidden rounded-full bg-white/12">
-                <div className="h-full w-3/4 rounded-full bg-[#D4A359]" />
+              <div className="h-1 w-full overflow-hidden rounded-full bg-[#1D1812]/15">
+                <div className="h-full w-3/4 rounded-full bg-[#8E6527]" />
               </div>
             </div>
           </div>
@@ -92,15 +82,8 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
 
   if (project.visualKind === "crystal") {
     return (
-      <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#12161C] p-4 text-[#F3F5F7] sm:p-5">
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(circle at 68% 35%, rgba(163,230,53,0.28) 0%, rgba(18,22,28,0.92) 68%)",
-          }}
-        />
-        <div className="relative z-10 flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.18em] text-[#A3E635]">
+      <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-gradient-to-br from-[#E7E4DC] to-[#CECBC0] p-4 text-[#181A1D] sm:p-5">
+        <div className="relative z-10 flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.18em] text-[#3F6212]">
           <span>SSE · 8 Workers</span>
           <span>HTTP 206</span>
         </div>
@@ -109,14 +92,14 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
           <path
             d="M 22 104 A 88 88 0 0 1 198 104"
             fill="none"
-            stroke="rgba(255,255,255,0.14)"
+            stroke="rgba(24,26,29,0.14)"
             strokeWidth="10"
             strokeLinecap="round"
           />
           <path
             d="M 22 104 A 88 88 0 0 1 174 44"
             fill="none"
-            stroke="#A3E635"
+            stroke="#4D7C0F"
             strokeWidth="10"
             strokeLinecap="round"
           />
@@ -124,10 +107,10 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
             x="110"
             y="82"
             textAnchor="middle"
-            fill="#F3F5F7"
+            fill="#181A1D"
             fontFamily="JetBrains Mono, monospace"
             fontSize="24"
-            fontWeight="500"
+            fontWeight="600"
           >
             42.8 MB/s
           </text>
@@ -135,7 +118,7 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
             x="110"
             y="102"
             textAnchor="middle"
-            fill="#9FA9B5"
+            fill="#525860"
             fontFamily="JetBrains Mono, monospace"
             fontSize="8"
             letterSpacing="2"
@@ -144,19 +127,9 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
           </text>
         </svg>
 
-        <div className="relative z-10 grid grid-cols-3 gap-2 border-t border-white/12 pt-2.5 font-mono text-[8px] text-[#CBD5E1]">
-          <div>
-            <div className="text-[#8F98A3]">STREAM</div>
-            <div className="mt-0.5 text-[#F3F5F7]">M3U / VLC</div>
-          </div>
-          <div>
-            <div className="text-[#8F98A3]">BUFFER</div>
-            <div className="mt-0.5 text-[#F3F5F7]">10 MB</div>
-          </div>
-          <div className="text-right">
-            <div className="text-[#8F98A3]">TESTS</div>
-            <div className="mt-0.5 text-[#A3E635]">61 PASS</div>
-          </div>
+        <div className="relative z-10 flex items-center justify-between border-t border-[#181A1D]/14 pt-2.5 font-mono text-[8px] text-[#2E333A]">
+          <span>M3U / VLC STREAM</span>
+          <span className="font-semibold text-[#3F6212]">61 PASS</span>
         </div>
       </div>
     );
@@ -164,15 +137,8 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
 
   if (project.visualKind === "antigravity") {
     return (
-      <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#111726] p-4 text-[#F2F3F7] sm:p-5">
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(circle at 50% 48%, rgba(96,165,250,0.3) 0%, rgba(17,23,38,0.95) 70%)",
-          }}
-        />
-        <div className="relative z-10 flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.18em] text-[#93C5FD]">
+      <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-gradient-to-br from-[#E6E8EE] to-[#CCD2DF] p-4 text-[#171921] sm:p-5">
+        <div className="relative z-10 flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.18em] text-[#1D4ED8]">
           <span>Web Speech PWA</span>
           <span>&lt;15ms SSE</span>
         </div>
@@ -181,15 +147,15 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
           {[32, 58, 84, 44, 96, 68, 90, 52, 78, 38, 66, 48, 82, 34].map((h, idx) => (
             <span
               key={idx}
-              className="flex-1 rounded-full bg-gradient-to-t from-[#2563EB] via-[#60A5FA] to-[#DBEAFE]"
+              className="flex-1 rounded-full bg-gradient-to-t from-[#93C5FD] via-[#3B82F6] to-[#1E40AF]"
               style={{ height: `${h}%` }}
             />
           ))}
         </div>
 
-        <div className="relative z-10 flex items-center justify-between border-t border-white/12 pt-2.5 font-mono text-[8px] text-[#CBD5E1]">
+        <div className="relative z-10 flex items-center justify-between border-t border-[#171921]/14 pt-2.5 font-mono text-[8px] text-[#2E3545]">
           <span>HMAC SHA-256 · CF TUNNEL</span>
-          <span className="text-[#93C5FD]">66 / 66 PASS</span>
+          <span className="font-semibold text-[#1D4ED8]">66 / 66 PASS</span>
         </div>
       </div>
     );
@@ -197,21 +163,14 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
 
   if (project.visualKind === "cisco") {
     return (
-      <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#0E1A2A] p-4 sm:p-5">
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(circle at 50% 28%, rgba(56,189,248,0.24) 0%, rgba(14,26,42,0.95) 72%)",
-          }}
-        />
-        <div className="relative z-10 flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.18em] text-[#7DD3FC]">
+      <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-gradient-to-br from-[#E9E5DC] to-[#D8D2C5] p-4 sm:p-5">
+        <div className="relative z-10 flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.18em] text-[#0369A1]">
           <span>HSRP v2 · 802.1Q</span>
           <span>&lt;3.0s Failover</span>
         </div>
 
         <svg viewBox="0 0 260 165" className="relative z-10 my-auto h-full w-full" aria-hidden="true">
-          <g stroke="rgba(125,211,252,0.45)" strokeWidth="1.4">
+          <g stroke="rgba(3,105,161,0.55)" strokeWidth="1.5">
             <line x1="78" y1="38" x2="182" y2="38" strokeDasharray="5 3" />
             <line x1="78" y1="38" x2="48" y2="122" />
             <line x1="78" y1="38" x2="130" y2="122" />
@@ -229,14 +188,14 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
                 width="80"
                 height="36"
                 rx="6"
-                fill="#142942"
-                stroke="#38BDF8"
+                fill="#152538"
+                stroke="#0369A1"
                 strokeWidth="1.4"
               />
               <text
                 y="-2"
                 textAnchor="middle"
-                fill="#F0F8FF"
+                fill="#F8FAFC"
                 fontFamily="JetBrains Mono, monospace"
                 fontSize="9.5"
               >
@@ -265,14 +224,14 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
                 width="70"
                 height="32"
                 rx="5"
-                fill="#132235"
-                stroke="rgba(236,243,250,0.32)"
+                fill="#F6F3EC"
+                stroke="rgba(21,29,39,0.28)"
                 strokeWidth="1.1"
               />
               <text
                 y="-2"
                 textAnchor="middle"
-                fill="#E2E8F0"
+                fill="#151D27"
                 fontFamily="JetBrains Mono, monospace"
                 fontSize="8.5"
               >
@@ -281,7 +240,7 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
               <text
                 y="10"
                 textAnchor="middle"
-                fill="#94A3B8"
+                fill="#566372"
                 fontFamily="JetBrains Mono, monospace"
                 fontSize="7"
               >
@@ -291,7 +250,7 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
           ))}
         </svg>
 
-        <div className="relative z-10 flex items-center justify-between border-t border-white/12 pt-2 font-mono text-[8px] text-[#9BB1C8]">
+        <div className="relative z-10 flex items-center justify-between border-t border-[#151D27]/14 pt-2 font-mono text-[8px] text-[#3E4D5E]">
           <span>VIP 192.168.10.1</span>
           <span>STICKY MAC · ACL 100</span>
         </div>
@@ -299,30 +258,22 @@ function BespokeVisual({ project }: { project: TunnelProject }) {
     );
   }
 
-  // CCNA Studio full-bleed terminal & subnet plate
   return (
-    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#171C26] p-4 font-mono text-[#E2E8F0] sm:p-5">
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(150deg, rgba(29,78,216,0.28) 0%, rgba(23,28,38,0.96) 65%)",
-        }}
-      />
-      <div className="relative z-10 flex items-center justify-between border-b border-white/12 pb-2 text-[8px] uppercase tracking-[0.18em] text-[#93C5FD]">
+    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-gradient-to-br from-[#E7E4DC] to-[#D5D2C8] p-4 font-mono text-[#171A1E] sm:p-5">
+      <div className="relative z-10 flex items-center justify-between border-b border-[#171A1E]/14 pb-2 text-[8px] uppercase tracking-[0.18em] text-[#1D4ED8]">
         <span>CCNA 200-301 Lab</span>
         <span>IOS CLI</span>
       </div>
 
-      <div className="relative z-10 my-auto space-y-1.5 text-[10px] leading-relaxed sm:text-[11px]">
-        <div className="text-[#94A3B8]">Core-R1(config-subif)#</div>
-        <div className="text-[#F8FAFC]">encapsulation dot1Q 20</div>
-        <div className="text-[#F8FAFC]">ip address 192.168.20.2 /24</div>
-        <div className="text-[#60A5FA]">standby 20 ip 192.168.20.1</div>
-        <div className="text-[#A5F3FC]">ip nat inside source list 10</div>
+      <div className="relative z-10 my-auto space-y-1.5 rounded-md border border-[#171A1E]/14 bg-[#FAF8F3] p-3 text-[10px] leading-relaxed sm:text-[11px]">
+        <div className="text-[#64748B]">Core-R1(config-subif)#</div>
+        <div className="text-[#171A1E]">encapsulation dot1Q 20</div>
+        <div className="text-[#171A1E]">ip address 192.168.20.2 /24</div>
+        <div className="text-[#1D4ED8]">standby 20 ip 192.168.20.1</div>
+        <div className="text-[#0369A1]">ip nat inside source list 10</div>
       </div>
 
-      <div className="relative z-10 flex items-center justify-between border-t border-white/12 pt-2 text-[8px] text-[#93C5FD]">
+      <div className="relative z-10 flex items-center justify-between border-t border-[#171A1E]/14 pt-2 text-[8px] text-[#3B4A60]">
         <span>VLSM · OSPF · NAT</span>
         <span>ZERO VM LAB</span>
       </div>
@@ -339,26 +290,24 @@ export function EditorialCardFace({
 
   return (
     <div
-      className="relative flex h-full w-full overflow-hidden rounded-[6px]"
+      className="relative flex h-full w-full overflow-hidden rounded-[10px]"
       style={{
         backgroundColor: project.cardBg,
         color: project.cardInk,
         border: `1px solid ${project.cardBorder}`,
         boxShadow: isSpotlight
-          ? "0 36px 90px rgba(0, 0, 0, 0.72), 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.22)"
+          ? "0 36px 90px rgba(0, 0, 0, 0.72), 0 8px 24px rgba(0, 0, 0, 0.45)"
           : "0 14px 36px rgba(0, 0, 0, 0.52)",
       }}
     >
-      {/* Subtle architectural diagonal light sheen */}
       <div
         className="pointer-events-none absolute inset-0 z-10"
         style={{
           background:
-            "linear-gradient(125deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 34%, rgba(0,0,0,0.04) 68%, rgba(0,0,0,0.14) 100%)",
+            "linear-gradient(125deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.02) 38%, rgba(20,18,15,0.08) 100%)",
         }}
       />
 
-      {/* Left editorial poster column */}
       <div className="relative z-20 flex w-[46%] flex-col justify-between p-4 sm:p-6">
         <div className="flex items-center justify-between gap-2">
           <span
@@ -406,14 +355,14 @@ export function EditorialCardFace({
                   e.stopPropagation();
                   onStepInside?.();
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] border px-3 py-1.5 font-sans text-[10px] font-medium tracking-[0.06em] transition-opacity hover:opacity-80 sm:text-[11px]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border px-3 py-1.5 font-sans text-[10px] font-medium tracking-[0.06em] transition-opacity hover:opacity-80 sm:text-[11px]"
                 style={{
                   borderColor: project.cardBorder,
                   color: project.cardInk,
-                  backgroundColor: "rgba(127,127,127,0.08)",
+                  backgroundColor: "rgba(24,22,20,0.05)",
                 }}
               >
-                <span>Inspect Dossier</span>
+                <span>Step Inside</span>
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             </div>
@@ -429,7 +378,6 @@ export function EditorialCardFace({
         </div>
       </div>
 
-      {/* Right full-bleed visual exhibition plate */}
       <div className="relative z-10 h-full w-[54%]">
         <BespokeVisual project={project} />
       </div>

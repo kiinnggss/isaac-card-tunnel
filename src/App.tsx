@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { ThreeTunnelCanvas } from "./components/ThreeTunnelCanvas";
 import { IndexOverlay } from "./components/IndexOverlay";
 import { ProjectDossierModal } from "./components/ProjectDossierModal";
@@ -7,7 +7,7 @@ import { CRANE_BEATS, PROFILE, TUNNEL_PROJECTS, type TunnelProject } from "./dat
 import { gallerySound } from "./lib/sound";
 
 // Virtual scroll ranges:
-// 0 .. CRANE_END = overhead crane descent into the circular gallery (3 narrative beats)
+// 0 .. CRANE_END = 4-beat flight into the curved amphitheater (Beat 0 ribbon -> Beat 1 01/03 -> Beat 2 03/03 -> Beat 3 floor)
 // CRANE_END .. MAX_PROGRESS = gallery floor spanning the 9 works (1 unit per project)
 const CRANE_END = 2.6;
 const MAX_PROGRESS = CRANE_END + (TUNNEL_PROJECTS.length - 1);
@@ -16,17 +16,37 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function readInitialProgress(prefersReducedMotion: boolean): number {
+  if (typeof window !== "undefined") {
+    const raw = new URLSearchParams(window.location.search).get("progress");
+    if (raw !== null && raw.trim() !== "") {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) {
+        return clamp(parsed, 0, MAX_PROGRESS);
+      }
+    }
+  }
+  return prefersReducedMotion ? CRANE_END : 0;
+}
+
+declare global {
+  interface Window {
+    __setTunnelProgress?: (progress: number) => void;
+  }
+}
+
 export default function App() {
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Start at overhead crane (0) unless reduced motion is preferred (land directly on floor)
-  const initialProgress = prefersReducedMotion ? CRANE_END : 0;
+  const initialProgress = readInitialProgress(prefersReducedMotion);
 
   const targetProgressRef = useRef<number>(initialProgress);
   const currentProgressRef = useRef<number>(initialProgress);
-  const lastActiveIndexRef = useRef<number>(0);
+  const lastActiveIndexRef = useRef<number>(
+    clamp(Math.round(Math.max(0, initialProgress - CRANE_END)), 0, TUNNEL_PROJECTS.length - 1)
+  );
 
   const [renderProgress, setRenderProgress] = useState<number>(initialProgress);
   const [pointer, setPointer] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -37,6 +57,20 @@ export default function App() {
   const dragStartRef = useRef<{ x: number; y: number; progress: number } | null>(null);
 
   const modalOpen = indexOpen || dossierProject !== null;
+
+  // Deterministic inspection hook for automated beat verification
+  useEffect(() => {
+    window.__setTunnelProgress = (nextProgress: number) => {
+      if (!Number.isFinite(nextProgress)) return;
+      const clamped = clamp(nextProgress, 0, MAX_PROGRESS);
+      targetProgressRef.current = clamped;
+      currentProgressRef.current = clamped;
+      setRenderProgress(clamped);
+    };
+    return () => {
+      delete window.__setTunnelProgress;
+    };
+  }, []);
 
   // Smooth spring animation loop
   useEffect(() => {
@@ -53,11 +87,7 @@ export default function App() {
         setRenderProgress(next);
 
         if (next >= CRANE_END - 0.15) {
-          const idx = clamp(
-            Math.round(next - CRANE_END),
-            0,
-            TUNNEL_PROJECTS.length - 1
-          );
+          const idx = clamp(Math.round(next - CRANE_END), 0, TUNNEL_PROJECTS.length - 1);
           if (idx !== lastActiveIndexRef.current) {
             lastActiveIndexRef.current = idx;
             gallerySound.playTick(360 + idx * 18);
@@ -88,8 +118,7 @@ export default function App() {
       return;
     }
     const currentIdx = Math.round(current - CRANE_END);
-    const nextIdx =
-      (currentIdx + delta + TUNNEL_PROJECTS.length) % TUNNEL_PROJECTS.length;
+    const nextIdx = (currentIdx + delta + TUNNEL_PROJECTS.length) % TUNNEL_PROJECTS.length;
     targetProgressRef.current = CRANE_END + nextIdx;
   }, []);
 
@@ -118,11 +147,7 @@ export default function App() {
       if (e.key === "ArrowDown" || e.key === "ArrowRight") {
         e.preventDefault();
         if (targetProgressRef.current < CRANE_END - 0.1) {
-          targetProgressRef.current = clamp(
-            targetProgressRef.current + 0.9,
-            0,
-            CRANE_END
-          );
+          targetProgressRef.current = clamp(targetProgressRef.current + 0.9, 0, CRANE_END);
         } else {
           stepProject(1);
         }
@@ -186,7 +211,6 @@ export default function App() {
   const handlePointerUp = () => {
     if (!dragStartRef.current) return;
     dragStartRef.current = null;
-    // Snap gently to the nearest card once on the gallery floor
     if (targetProgressRef.current >= CRANE_END - 0.1) {
       const snapped = clamp(
         Math.round(targetProgressRef.current - CRANE_END),
@@ -209,25 +233,17 @@ export default function App() {
 
   // Derived stage values
   const descent = clamp(renderProgress / CRANE_END, 0, 1);
-  const continuousIndex = clamp(
-    renderProgress - CRANE_END,
-    0,
-    TUNNEL_PROJECTS.length - 1
-  );
-  const activeIndex = clamp(
-    Math.round(continuousIndex),
-    0,
-    TUNNEL_PROJECTS.length - 1
-  );
+  const continuousIndex = clamp(renderProgress - CRANE_END, 0, TUNNEL_PROJECTS.length - 1);
+  const activeIndex = clamp(Math.round(continuousIndex), 0, TUNNEL_PROJECTS.length - 1);
   const activeProject = TUNNEL_PROJECTS[activeIndex];
-  const onFloor = descent >= 0.82;
+  const onFloor = descent >= 0.92;
 
-  const craneBeatIndex = clamp(
-    Math.floor(descent * CRANE_BEATS.length),
-    0,
-    CRANE_BEATS.length - 1
-  );
-  const craneBeat = CRANE_BEATS[craneBeatIndex];
+  // Beat caption selection:
+  // Beat 0 (u < 0.14): uncluttered opening ribbon shot (no bottom-right overlay)
+  // Beat 1 (0.14 <= u < 0.56): 01 / 03 "Every card is a system."
+  // Beat 2 (0.56 <= u < 0.92): 03 / 03 "Pull one off the wall."
+  const showIntroCaption = !onFloor && descent >= 0.14;
+  const craneBeat = descent < 0.56 ? CRANE_BEATS[0] : CRANE_BEATS[1];
 
   const handleDossierStep = (delta: number) => {
     if (!dossierProject) return;
@@ -239,13 +255,13 @@ export default function App() {
 
   return (
     <div
-      className="relative h-full w-full overflow-hidden bg-[#0A0A0B] text-[#F5F2EB] touch-none"
+      className="relative h-full w-full overflow-hidden bg-black text-[#F5F2EB] touch-none"
       onPointerMove={handlePointerMove}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      {/* 3D WebGL Curved Card Tunnel Stage */}
+      {/* 3D WebGL Wide 4-Row Concave Card Tunnel */}
       <ThreeTunnelCanvas
         projects={TUNNEL_PROJECTS}
         descent={descent}
@@ -256,10 +272,10 @@ export default function App() {
         onStepInside={handleOpenDossier}
       />
 
-      {/* Film grain atmosphere */}
+      {/* Subtle architectural film grain */}
       <div className="gallery-grain fixed inset-0 z-10" aria-hidden="true" />
 
-      {/* Top Editorial Navigation Bar */}
+      {/* Minimal Top Editorial Navigation Bar (matching Maison Ardent / Index — Sound on) */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6">
         <button
           type="button"
@@ -267,59 +283,34 @@ export default function App() {
             targetProgressRef.current = 0;
             gallerySound.playTick(320);
           }}
-          className="pointer-events-auto cursor-pointer font-serif text-lg tracking-[0.02em] text-[#F5F2EB]/92 transition hover:text-white sm:text-xl"
+          className="pointer-events-auto cursor-pointer font-serif text-lg tracking-[0.02em] text-[#F5F2EB]/92 drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)] transition hover:text-white sm:text-xl"
         >
           {PROFILE.brand}
         </button>
 
-        <div className="pointer-events-auto flex items-center gap-5 sm:gap-7">
+        <div className="pointer-events-auto flex items-center gap-3.5 sm:gap-4">
           <button
             type="button"
             onClick={() => setIndexOpen(true)}
-            className="cursor-pointer font-sans text-xs tracking-[0.06em] text-[#F5F2EB]/85 transition hover:text-white"
+            className="cursor-pointer font-sans text-xs tracking-[0.05em] text-[#F5F2EB]/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)] transition hover:text-white"
           >
             Index
           </button>
+
+          <span className="block h-px w-8 bg-white/30 sm:w-10" aria-hidden="true" />
 
           <button
             type="button"
             onClick={handleToggleSound}
             aria-pressed={soundOn}
-            className="inline-flex cursor-pointer items-center gap-1.5 font-sans text-xs tracking-[0.06em] text-[#F5F2EB]/85 transition hover:text-white"
+            className="cursor-pointer font-sans text-xs tracking-[0.05em] text-[#F5F2EB]/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)] transition hover:text-white"
           >
-            {soundOn ? (
-              <Volume2 className="h-3.5 w-3.5 text-[#D4A359]" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-[#A8A29A]" />
-            )}
-            <span>{soundOn ? "Sound on" : "Sound off"}</span>
+            {soundOn ? "Sound on" : "Sound off"}
           </button>
         </div>
       </header>
 
-      {/* Right-Edge Architectural Scrim for Index Rail & Bottom Caption Legibility */}
-      <div
-        className={`pointer-events-none fixed inset-y-0 right-0 z-[26] hidden w-[24rem] transition-opacity duration-500 md:block ${
-          onFloor ? "opacity-100" : "opacity-0"
-        }`}
-        style={{
-          background:
-            "linear-gradient(270deg, rgba(8,8,10,0.96) 0%, rgba(8,8,10,0.9) 42%, rgba(8,8,10,0.55) 72%, transparent 100%)",
-        }}
-        aria-hidden="true"
-      />
-
-      {/* Top header scrim so the brand and nav stay legible over the card wall */}
-      <div
-        className="pointer-events-none fixed inset-x-0 top-0 z-[26] h-36"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(8,8,10,0.88) 0%, rgba(8,8,10,0.55) 55%, transparent 100%)",
-        }}
-        aria-hidden="true"
-      />
-
-      {/* Right-Hand Vertical Index Rail (visible at gallery floor on desktop) */}
+      {/* Right-Hand Vertical Index Rail (visible ONLY on the floor view) */}
       <nav
         aria-label="Portfolio works index"
         className={`fixed right-6 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-end gap-2 transition-all duration-500 md:flex lg:right-8 ${
@@ -335,13 +326,13 @@ export default function App() {
               key={project.id}
               type="button"
               onClick={() => jumpToFloor(idx)}
-              className="group flex cursor-pointer items-center gap-2.5 py-0.5 text-right"
+              className="group flex cursor-pointer items-center gap-2.5 py-0.5 text-right drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]"
             >
               <span
                 className={`font-sans text-[11px] tracking-[0.03em] transition ${
                   isActive
                     ? "font-medium text-[#F5F2EB]"
-                    : "text-[#F5F2EB]/45 group-hover:text-[#F5F2EB]/85"
+                    : "text-[#F5F2EB]/60 group-hover:text-[#F5F2EB]"
                 }`}
               >
                 {project.shortName}
@@ -349,8 +340,8 @@ export default function App() {
               <span
                 className={`block h-px transition-all ${
                   isActive
-                    ? "w-6 bg-[#D4A359]"
-                    : "w-2 bg-white/25 group-hover:w-4 group-hover:bg-white/55"
+                    ? "w-6 bg-[#F5F2EB]"
+                    : "w-2 bg-white/35 group-hover:w-4 group-hover:bg-white/75"
                 }`}
               />
             </button>
@@ -358,118 +349,83 @@ export default function App() {
         })}
       </nav>
 
-      {/* Bottom-Right Narrative Overlay: Crane Descent Beats vs Floor Active Project */}
-      <section
-        aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col justify-end px-5 pb-6 sm:px-8 sm:pb-8 md:inset-x-auto md:right-8 md:max-w-md md:items-end md:px-0 md:text-right"
-      >
-        {/* Subtle readability scrim behind bottom editorial text */}
-        <div
-          className="pointer-events-none absolute -inset-x-8 -bottom-8 -top-16 -z-10 rounded-tl-3xl"
-          style={{
-            background:
-              "radial-gradient(ellipse at 70% 80%, rgba(10,10,11,0.88) 0%, rgba(10,10,11,0.52) 56%, transparent 82%)",
-          }}
-        />
-
-        {!onFloor ? (
-          <div className="pointer-events-auto flex flex-col items-start md:items-end">
-            <div className="flex items-center gap-3 font-mono text-[11px] tracking-[0.16em] text-[#D8D2C7]">
-              <span>{craneBeat.counter}</span>
-              <span className="h-px w-8 bg-white/35" />
-            </div>
-
-            <h1 className="mt-2 font-serif text-4xl font-normal leading-[1.02] tracking-[-0.015em] text-[#F5F2EB] sm:text-5xl">
-              {craneBeat.title}
-            </h1>
-
-            <p className="mt-2.5 max-w-[36ch] text-xs leading-relaxed text-[#CFC9BE] sm:text-sm">
-              {craneBeat.caption}
-            </p>
-
-            <div className="mt-4 flex items-center gap-4">
-              <button
-                type="button"
-                onClick={() => jumpToFloor(0)}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#D4A359]/60 bg-[#D4A359]/15 px-4 py-1.5 font-sans text-xs font-medium tracking-[0.04em] text-[#F5F2EB] transition hover:bg-[#D4A359] hover:text-[#0A0A0B]"
-              >
-                <span>Enter gallery floor</span>
-                <ArrowDown className="h-3.5 w-3.5" />
-              </button>
-              <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-[#A8A29A] sm:inline">
-                Scroll or drag
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="pointer-events-auto flex flex-col items-start md:items-end">
-            <div className="flex items-center gap-3 font-mono text-[11px] tracking-[0.16em] text-[#D8D2C7]">
-              <span>
-                {activeProject.slot} / 0{TUNNEL_PROJECTS.length}
-              </span>
-              <span className="h-px w-8 bg-[#D4A359]/70" />
-            </div>
-
-            <h1 className="mt-1.5 font-serif text-4xl font-normal leading-[1.02] tracking-[-0.015em] text-[#F5F2EB] sm:text-5xl lg:text-[54px]">
-              {activeProject.title}
-            </h1>
-
-            <div className="mt-1.5 font-sans text-xs tracking-[0.05em] text-[#C8C2B7]">
-              {activeProject.subtitle}
-            </div>
-
-            <p className="mt-1.5 max-w-[34ch] font-serif text-base italic text-[#E2DCD0] sm:text-lg">
-              &ldquo;{activeProject.tagline}&rdquo;
-            </p>
-
-            <div className="mt-4 flex flex-wrap items-center gap-5">
-              <button
-                type="button"
-                onClick={() => handleOpenDossier(activeProject)}
-                className="inline-flex cursor-pointer items-center gap-1.5 font-sans text-xs font-medium tracking-[0.04em] text-[#F5F2EB] underline decoration-[#D4A359]/70 underline-offset-4 transition hover:text-[#D4A359]"
-              >
-                <span>Step inside</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-
-              <a
-                href={activeProject.liveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-sans text-xs tracking-[0.04em] text-[#C8C2B7] transition hover:text-white"
-              >
-                <span>Open in a new tab</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </a>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Bottom-Left Subtle Navigation Controls (helpful on touch & keyboard discovery) */}
-      <div className="pointer-events-none fixed bottom-6 left-5 z-30 hidden items-center gap-2 sm:left-8 md:flex">
-        <button
-          type="button"
-          onClick={() => stepProject(-1)}
-          aria-label="Previous work"
-          className="pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/40 text-[#F5F2EB]/80 backdrop-blur-md transition hover:border-[#D4A359]/60 hover:text-white"
+      {/* Bottom-Right Narrative Overlay (hidden on pure Beat 0 ribbon shot; shown on Beat 1, Beat 2, and Floor) */}
+      {(showIntroCaption || onFloor) && (
+        <section
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col justify-end px-5 pb-6 sm:px-8 sm:pb-8 md:inset-x-auto md:right-8 md:max-w-md md:items-end md:px-0 md:text-right"
         >
-          <ChevronLeft className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => stepProject(1)}
-          aria-label="Next work"
-          className="pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/40 text-[#F5F2EB]/80 backdrop-blur-md transition hover:border-[#D4A359]/60 hover:text-white"
-        >
-          <ChevronRight className="h-4 w-4" />
-        </button>
-        <span className="ml-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#A8A29A]">
-          Scroll · Drag · Arrows
-        </span>
-      </div>
+          {/* Soft dark oval scrim behind bottom-right caption text */}
+          <div
+            className="pointer-events-none absolute -inset-x-10 -bottom-10 -top-12 -z-10 rounded-full"
+            style={{
+              background:
+                "radial-gradient(ellipse at 65% 60%, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.52) 48%, rgba(0,0,0,0) 76%)",
+            }}
+          />
 
-      {/* Mobile Prev/Next Floating Pills */}
+          {!onFloor ? (
+            <div className="pointer-events-auto flex flex-col items-start md:items-end">
+              <div className="flex items-center gap-3 font-mono text-[11px] tracking-[0.16em] text-[#D8D2C7]">
+                <span>{craneBeat.counter}</span>
+                <span className="h-px w-8 bg-white/40" />
+              </div>
+
+              <h1 className="mt-2 font-serif text-4xl font-normal leading-[1.02] tracking-[-0.015em] text-[#F5F2EB] sm:text-5xl">
+                {craneBeat.title}
+              </h1>
+
+              <p className="mt-2.5 max-w-[34ch] text-xs leading-relaxed text-[#CFC9BE] sm:text-sm">
+                {craneBeat.caption}
+              </p>
+            </div>
+          ) : (
+            <div className="pointer-events-auto flex flex-col items-start md:items-end">
+              <div className="flex items-center gap-3 font-mono text-[11px] tracking-[0.16em] text-[#D8D2C7]">
+                <span>
+                  {activeProject.slot} / 0{TUNNEL_PROJECTS.length}
+                </span>
+                <span className="h-px w-8 bg-white/45" />
+              </div>
+
+              <h1 className="mt-1.5 font-serif text-4xl font-normal leading-[1.02] tracking-[-0.015em] text-[#F5F2EB] sm:text-5xl lg:text-[54px]">
+                {activeProject.title}
+              </h1>
+
+              <div className="mt-1.5 font-sans text-xs tracking-[0.05em] text-[#C8C2B7]">
+                {activeProject.subtitle}
+              </div>
+
+              <p className="mt-1.5 max-w-[34ch] font-serif text-base italic text-[#E2DCD0] sm:text-lg">
+                &ldquo;{activeProject.tagline}&rdquo;
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-5">
+                <button
+                  type="button"
+                  onClick={() => handleOpenDossier(activeProject)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 font-sans text-xs font-medium tracking-[0.04em] text-[#F5F2EB] transition hover:text-[#D4A359]"
+                >
+                  <span>Step inside</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+
+                <a
+                  href={activeProject.liveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-sans text-xs tracking-[0.04em] text-[#C8C2B7] transition hover:text-white"
+                >
+                  <span>Open in a new tab</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Subtle Mobile-Only Prev/Next Controls on Floor */}
       {onFloor && (
         <div className="pointer-events-none fixed inset-x-5 top-16 z-30 flex items-center justify-between md:hidden">
           <button
