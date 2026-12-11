@@ -297,6 +297,18 @@ export default function App() {
         </div>
       </header>
 
+      {/* Right-Edge Architectural Scrim for Index Rail & Bottom Caption Legibility */}
+      <div
+        className={`pointer-events-none fixed inset-y-0 right-0 z-[26] hidden w-64 transition-opacity duration-500 md:block ${
+          onFloor ? "opacity-100" : "opacity-0"
+        }`}
+        style={{
+          background:
+            "linear-gradient(270deg, rgba(8,8,10,0.92) 0%, rgba(8,8,10,0.62) 55%, transparent 100%)",
+        }}
+        aria-hidden="true"
+      />
+
       {/* Right-Hand Vertical Index Rail (visible at gallery floor on desktop) */}
       <nav
         aria-label="Portfolio works index"
