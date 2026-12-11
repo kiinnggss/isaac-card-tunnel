@@ -77,13 +77,15 @@ export function ThreeTunnelCanvas({
       alpha: false,
       powerPreference: "high-performance",
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     container.appendChild(renderer.domElement);
 
     // --- Scene & Atmosphere ---
@@ -110,7 +112,7 @@ export function ThreeTunnelCanvas({
     overheadSpot.position.set(2.4, 14.5, 3.2);
     overheadSpot.target.position.set(0, 0, 0.4);
     overheadSpot.castShadow = true;
-    overheadSpot.shadow.mapSize.set(2048, 2048);
+    overheadSpot.shadow.mapSize.set(1024, 1024);
     overheadSpot.shadow.camera.near = 2;
     overheadSpot.shadow.camera.far = 26;
     overheadSpot.shadow.bias = -0.0004;
@@ -284,9 +286,14 @@ export function ThreeTunnelCanvas({
     const clock = new THREE.Clock();
     const lookTarget = new THREE.Vector3();
     let lastActiveTexIndex = -1;
+    let frameCount = 0;
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
+      frameCount += 1;
+      if (frameCount % 4 === 0) {
+        renderer.shadowMap.needsUpdate = true;
+      }
 
       const elapsed = clock.getElapsedTime();
       const { descent: rawDescent, continuousIndex: cIdx, activeIndex: aIdx, pointer: ptr } =
