@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Volume2, VolumeX } from "lucide-react";
-import { CardTunnelStage } from "./components/CardTunnelStage";
+import { ThreeTunnelCanvas } from "./components/ThreeTunnelCanvas";
 import { IndexOverlay } from "./components/IndexOverlay";
 import { ProjectDossierModal } from "./components/ProjectDossierModal";
 import { CRANE_BEATS, PROFILE, TUNNEL_PROJECTS, type TunnelProject } from "./data/portfolio";
@@ -245,8 +245,8 @@ export default function App() {
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      {/* 3D Curved Card Tunnel Stage */}
-      <CardTunnelStage
+      {/* 3D WebGL Curved Card Tunnel Stage */}
+      <ThreeTunnelCanvas
         projects={TUNNEL_PROJECTS}
         descent={descent}
         continuousIndex={continuousIndex}
