@@ -299,12 +299,22 @@ export default function App() {
 
       {/* Right-Edge Architectural Scrim for Index Rail & Bottom Caption Legibility */}
       <div
-        className={`pointer-events-none fixed inset-y-0 right-0 z-[26] hidden w-64 transition-opacity duration-500 md:block ${
+        className={`pointer-events-none fixed inset-y-0 right-0 z-[26] hidden w-[24rem] transition-opacity duration-500 md:block ${
           onFloor ? "opacity-100" : "opacity-0"
         }`}
         style={{
           background:
-            "linear-gradient(270deg, rgba(8,8,10,0.92) 0%, rgba(8,8,10,0.62) 55%, transparent 100%)",
+            "linear-gradient(270deg, rgba(8,8,10,0.96) 0%, rgba(8,8,10,0.9) 42%, rgba(8,8,10,0.55) 72%, transparent 100%)",
+        }}
+        aria-hidden="true"
+      />
+
+      {/* Top header scrim so the brand and nav stay legible over the card wall */}
+      <div
+        className="pointer-events-none fixed inset-x-0 top-0 z-[26] h-36"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(8,8,10,0.88) 0%, rgba(8,8,10,0.55) 55%, transparent 100%)",
         }}
         aria-hidden="true"
       />

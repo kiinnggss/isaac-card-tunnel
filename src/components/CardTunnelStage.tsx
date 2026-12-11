@@ -96,7 +96,7 @@ export function CardTunnelStage({
   // 3D standing Isaac figure interpolation from overhead crane center -> grounded gallery floor
   // In crane view: smaller, centered on the illuminated alabaster floor disc with a long soft cast shadow.
   // On floor view: grounded full-height figure beside the lifted spotlight card.
-  const figureBottomPct = (1 - easedDescent) * 32 + easedDescent * -2;
+  const figureBottomPct = (1 - easedDescent) * 32 + easedDescent * 2.5;
   const figureLeftPct = (1 - easedDescent) * 42 + easedDescent * 55;
   const figureHeightPx = (1 - easedDescent) * 170 + easedDescent * 355;
   const figureRotateX = (1 - easedDescent) * 26;
