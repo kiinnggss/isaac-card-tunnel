@@ -15,15 +15,24 @@ interface ThreeTunnelCanvasProps {
   onStepInside: (project: TunnelProject) => void;
 }
 
-const COLUMNS = 14;
-const ROWS = 6;
-const CYLINDER_RADIUS = 9.4;
-const CARD_W = 3.55;
-const CARD_H = 2.15;
-const ROW_STEP = 2.42;
+const COLUMNS = 12;
+const ROWS = 7;
+const CYLINDER_RADIUS = 6.2;
+const CARD_W = 2.75;
+const CARD_H = 1.68;
+const ROW_STEP = 1.84;
+
+function computeResponsiveFov(width: number, height: number): number {
+  const aspect = width / Math.max(1, height);
+  if (aspect >= 1.15) return 58;
+  // Keep horizontal field of view wide (~66deg) on portrait phones so tunnel walls always frame the screen
+  const targetHorizRad = THREE.MathUtils.degToRad(66);
+  const vertRad = 2 * Math.atan(Math.tan(targetHorizRad / 2) / Math.max(0.42, aspect));
+  return Math.min(92, Math.max(58, THREE.MathUtils.radToDeg(vertRad)));
+}
 
 function createCurvedCardGeometry(width: number, height: number, radius: number): THREE.PlaneGeometry {
-  const geo = new THREE.PlaneGeometry(width, height, 12, 1);
+  const geo = new THREE.PlaneGeometry(width, height, 10, 1);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -35,6 +44,28 @@ function createCurvedCardGeometry(width: number, height: number, radius: number)
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+function createFloorSpotlightTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 16, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, "#EDE6DA");
+    grad.addColorStop(0.28, "#C6BEB0");
+    grad.addColorStop(0.55, "#5A554E");
+    grad.addColorStop(0.82, "#19181A");
+    grad.addColorStop(1, "#09090B");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function ThreeTunnelCanvas({
@@ -49,7 +80,6 @@ export function ThreeTunnelCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
 
-  // Live reactive refs read inside the WebGL requestAnimationFrame loop without recreating the scene
   const stateRef = useRef({
     descent,
     continuousIndex,
@@ -73,7 +103,6 @@ export function ThreeTunnelCanvas({
     const container = containerRef.current;
     if (!container || webglUnavailable) return;
 
-    // --- Renderer (guarded so restricted WebGL never blanks the page) ---
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -93,7 +122,7 @@ export function ThreeTunnelCanvas({
     renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -109,50 +138,48 @@ export function ThreeTunnelCanvas({
     // --- Scene & Atmosphere ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x09090b);
-    scene.fog = new THREE.FogExp2(0x09090b, 0.022);
+    scene.fog = new THREE.FogExp2(0x09090b, 0.028);
 
     const camera = new THREE.PerspectiveCamera(
-      46,
-      container.clientWidth / Math.max(1, container.clientHeight),
+      computeResponsiveFov(initW, initH),
+      initW / initH,
       0.1,
-      90
+      80
     );
 
     // --- Architectural Gallery Lighting ---
-    const ambient = new THREE.AmbientLight(0xf3eee6, 0.58);
+    const ambient = new THREE.AmbientLight(0xf3eee6, 0.65);
     scene.add(ambient);
 
     const hemi = new THREE.HemisphereLight(0xf7f2e8, 0x16161a, 0.45);
     scene.add(hemi);
 
-    // Overhead gallery spotlight illuminating the circular floor and casting Isaac's real 3D shadow
-    const overheadSpot = new THREE.SpotLight(0xfff5e4, 88, 36, Math.PI * 0.32, 0.62, 1.35);
-    overheadSpot.position.set(2.4, 14.5, 3.2);
-    overheadSpot.target.position.set(0, 0, 0.4);
+    const overheadSpot = new THREE.SpotLight(0xfff5e4, 72, 32, Math.PI * 0.34, 0.65, 1.3);
+    overheadSpot.position.set(1.8, 12.0, 2.4);
+    overheadSpot.target.position.set(0, 0, 0.2);
     overheadSpot.castShadow = true;
     overheadSpot.shadow.mapSize.set(1024, 1024);
     overheadSpot.shadow.camera.near = 2;
-    overheadSpot.shadow.camera.far = 26;
-    overheadSpot.shadow.bias = -0.0004;
+    overheadSpot.shadow.camera.far = 22;
+    overheadSpot.shadow.bias = -0.0005;
     overheadSpot.shadow.radius = 4;
     scene.add(overheadSpot);
     scene.add(overheadSpot.target);
 
-    // Subtle warm bounce light from the lifted spotlight card onto Isaac's front/shoulders
-    const cardBounceLight = new THREE.PointLight(0xffe7c2, 5.5, 9, 1.6);
-    cardBounceLight.position.set(-1.3, 2.4, -1.6);
+    const cardBounceLight = new THREE.PointLight(0xffe7c2, 4.8, 8, 1.5);
+    cardBounceLight.position.set(-0.9, 2.2, -0.8);
     scene.add(cardBounceLight);
 
-    // Soft rim light behind Isaac so his navy suit shoulders separate cleanly from the dark floor
-    const rimLight = new THREE.DirectionalLight(0xd9e3f5, 0.72);
-    rimLight.position.set(2.5, 4.5, 5.5);
+    const rimLight = new THREE.DirectionalLight(0xd9e3f5, 0.78);
+    rimLight.position.set(2.2, 4.2, 4.8);
     scene.add(rimLight);
 
-    // --- Illuminated Circular Gallery Floor ---
-    const floorGeo = new THREE.CircleGeometry(CYLINDER_RADIUS + 2.2, 72);
+    // --- Illuminated Circular Gallery Floor with Radial Spotlight Falloff ---
+    const floorTex = createFloorSpotlightTexture();
+    const floorGeo = new THREE.CircleGeometry(CYLINDER_RADIUS + 1.4, 64);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xd2cbc0,
-      roughness: 0.88,
+      map: floorTex,
+      roughness: 0.9,
       metalness: 0.04,
     });
     const floorMesh = new THREE.Mesh(floorGeo, floorMat);
@@ -167,7 +194,7 @@ export function ThreeTunnelCanvas({
       renderer.capabilities.getMaxAnisotropy()
     );
 
-    // --- 6-Tier Cylindrical Card Wall (84 curved panels) ---
+    // --- 7-Tier Tight Cylindrical Card Shaft (84 curved panels) ---
     const cylinderGroup = new THREE.Group();
     scene.add(cylinderGroup);
 
@@ -177,8 +204,8 @@ export function ThreeTunnelCanvas({
     const count = stateRef.current.projects.length;
 
     for (let row = 0; row < ROWS; row++) {
-      const y = 1.42 + row * ROW_STEP;
-      const rowPhase = row % 2 === 0 ? 0 : stepAngle * 0.42;
+      const y = 1.1 + row * ROW_STEP;
+      const rowPhase = row % 2 === 0 ? 0 : stepAngle * 0.45;
 
       for (let col = 0; col < COLUMNS; col++) {
         const projectIndex = (col + row * 4) % count;
@@ -186,13 +213,12 @@ export function ThreeTunnelCanvas({
 
         const mat = new THREE.MeshBasicMaterial({
           map: textures[projectIndex],
-          color: new THREE.Color(0xe6e1d8),
+          color: new THREE.Color(0xeeebe3),
           transparent: true,
-          opacity: 0.96,
+          opacity: 0.98,
         });
 
         const mesh = new THREE.Mesh(curvedGeo, mat);
-        // Position along the inside circumference facing inward toward (0, y, 0)
         mesh.position.set(
           Math.sin(theta) * CYLINDER_RADIUS,
           y,
@@ -214,7 +240,7 @@ export function ThreeTunnelCanvas({
     const spotlightGroup = new THREE.Group();
     scene.add(spotlightGroup);
 
-    const spotGeo = new THREE.PlaneGeometry(4.55, 2.84);
+    const spotGeo = new THREE.PlaneGeometry(3.45, 2.15);
     const spotMat = new THREE.MeshBasicMaterial({
       map: textures[0],
       transparent: true,
@@ -224,8 +250,7 @@ export function ThreeTunnelCanvas({
     spotlightMesh.userData = { kind: "spotlight" };
     spotlightGroup.add(spotlightMesh);
 
-    // Subtle dark architectural backing frame behind the lifted card
-    const frameGeo = new THREE.BoxGeometry(4.61, 2.9, 0.05);
+    const frameGeo = new THREE.BoxGeometry(3.5, 2.2, 0.045);
     const frameMat = new THREE.MeshStandardMaterial({
       color: 0x16161a,
       roughness: 0.5,
@@ -234,17 +259,16 @@ export function ThreeTunnelCanvas({
       opacity: 0,
     });
     const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-    frameMesh.position.z = -0.035;
+    frameMesh.position.z = -0.03;
     spotlightGroup.add(frameMesh);
 
     // --- Rigged 3D Isaac Avatar Standing in the Center of the Gallery ---
     const isaacAvatar = createRiggedIsaacAvatar();
-    isaacAvatar.root.position.set(0.32, 0, 0.85);
-    // Slight natural angle facing toward the lifted card on the left-front wall
+    isaacAvatar.root.position.set(0.15, 0, 0.55);
     isaacAvatar.root.rotation.y = 0.22;
     scene.add(isaacAvatar.root);
 
-    // --- Raycasting for Clicks (Lifted Card & Wall Cards) ---
+    // --- Raycasting for Clicks ---
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     let pointerDownPos: { x: number; y: number } | null = null;
@@ -257,7 +281,7 @@ export function ThreeTunnelCanvas({
       if (!pointerDownPos) return;
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
-      if (dist > 7) return; // Ignore drags
+      if (dist > 7) return;
 
       const rect = renderer.domElement.getBoundingClientRect();
       ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -265,7 +289,6 @@ export function ThreeTunnelCanvas({
 
       raycaster.setFromCamera(ndc, camera);
 
-      // Check lifted spotlight card first when visible
       if (spotMat.opacity > 0.5) {
         const spotHits = raycaster.intersectObject(spotlightMesh, false);
         if (spotHits.length > 0) {
@@ -275,7 +298,6 @@ export function ThreeTunnelCanvas({
         }
       }
 
-      // Otherwise check curved wall cards
       const wallHits = raycaster.intersectObjects(wallMeshes, false);
       if (wallHits.length > 0) {
         const idx = wallHits[0].object.userData?.projectIndex;
@@ -293,6 +315,7 @@ export function ThreeTunnelCanvas({
       if (!container) return;
       const w = Math.max(1, container.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || window.innerHeight);
+      camera.fov = computeResponsiveFov(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -320,30 +343,27 @@ export function ThreeTunnelCanvas({
       const { descent: rawDescent, continuousIndex: cIdx, activeIndex: aIdx, pointer: ptr } =
         stateRef.current;
 
-      // Smooth cubic ease for the camera flight down the vertical tunnel shaft
       const d = Math.min(1, Math.max(0, rawDescent));
       const eased = 1 - Math.pow(1 - d, 3);
 
-      // True 3D camera flight:
-      // Top of tunnel (eased=0): high overhead at y=13.6 looking steeply down the shaft into the lit floor & Isaac's head
-      // Gallery floor (eased=1): eye-level at y=1.68 behind & right of Isaac looking across his shoulder at the lifted card
-      const isNarrow = container.clientWidth < 768;
-      const camX = THREE.MathUtils.lerp(0.65, isNarrow ? 0.1 : 0.42, eased) + ptr.x * 0.36 * eased;
-      const camY = THREE.MathUtils.lerp(13.8, isNarrow ? 1.9 : 1.72, eased) - ptr.y * 0.16 * eased;
-      const camZ = THREE.MathUtils.lerp(4.4, isNarrow ? 5.2 : 4.25, eased);
+      const w = container.clientWidth || window.innerWidth;
+      const isNarrow = w < 768;
+
+      // Overhead crane (eased=0): looking down inside the tight 7-tier card shaft so rows wrap all around
+      // Floor gallery (eased=1): eye level behind & right of 3D Isaac looking at the lifted spotlight card
+      const camX = THREE.MathUtils.lerp(0.35, isNarrow ? 0.05 : 0.34, eased) + ptr.x * 0.28 * eased;
+      const camY = THREE.MathUtils.lerp(11.4, isNarrow ? 1.82 : 1.62, eased) - ptr.y * 0.14 * eased;
+      const camZ = THREE.MathUtils.lerp(3.8, isNarrow ? 3.85 : 3.45, eased);
       camera.position.set(camX, camY, camZ);
 
-      const lookX = THREE.MathUtils.lerp(-0.15, isNarrow ? 0 : -0.62, eased) + ptr.x * 0.22 * eased;
-      const lookY = THREE.MathUtils.lerp(0.85, isNarrow ? 2.15 : 2.02, eased) - ptr.y * 0.14 * eased;
-      const lookZ = THREE.MathUtils.lerp(-1.1, -2.6, eased);
+      const lookX = THREE.MathUtils.lerp(-0.1, isNarrow ? 0 : -0.45, eased) + ptr.x * 0.18 * eased;
+      const lookY = THREE.MathUtils.lerp(1.5, isNarrow ? 2.05 : 1.88, eased) - ptr.y * 0.12 * eased;
+      const lookZ = THREE.MathUtils.lerp(-1.9, -2.0, eased);
       lookTarget.set(lookX, lookY, lookZ);
       camera.lookAt(lookTarget);
 
-      // Rotate the cylindrical wall smoothly as you browse works + gentle descent orbit
-      const targetCylinderRot = cIdx * stepAngle + (1 - eased) * -0.45;
-      cylinderGroup.rotation.y = targetCylinderRot;
+      cylinderGroup.rotation.y = cIdx * stepAngle + (1 - eased) * -0.4;
 
-      // Lifted foreground spotlight card glides forward off the wall on arrival at floor
       const liftAlpha = Math.max(0, Math.min(1, (eased - 0.62) / 0.38));
       const fractional = cIdx - Math.round(cIdx);
 
@@ -357,40 +377,37 @@ export function ThreeTunnelCanvas({
       frameMat.opacity = liftAlpha * 0.95;
       spotlightGroup.visible = liftAlpha > 0.01;
 
-      const cardTargetX = isNarrow ? 0 : -1.28;
-      const cardTargetY = isNarrow ? 2.55 : 2.34;
-      const cardTargetZ = isNarrow ? -1.85 : -2.15;
+      const cardTargetX = isNarrow ? 0 : -0.92;
+      const cardTargetY = isNarrow ? 2.48 : 2.15;
+      const cardTargetZ = isNarrow ? -1.1 : -1.25;
 
       spotlightGroup.position.set(
-        cardTargetX - fractional * 1.15,
-        THREE.MathUtils.lerp(1.4, cardTargetY, liftAlpha),
-        THREE.MathUtils.lerp(-CYLINDER_RADIUS + 1.2, cardTargetZ, liftAlpha)
+        cardTargetX - fractional * 0.95,
+        THREE.MathUtils.lerp(1.2, cardTargetY, liftAlpha),
+        THREE.MathUtils.lerp(-CYLINDER_RADIUS + 1.0, cardTargetZ, liftAlpha)
       );
-      spotlightGroup.rotation.y = (isNarrow ? 0 : 0.25) + ptr.x * 0.06 - fractional * 0.16;
-      spotlightGroup.rotation.x = -ptr.y * 0.035;
+      spotlightGroup.rotation.y = (isNarrow ? 0 : 0.22) + ptr.x * 0.05 - fractional * 0.14;
+      spotlightGroup.rotation.x = -ptr.y * 0.03;
 
-      // Slightly dim background wall panels once the spotlight card lifts forward
-      const wallTint = THREE.MathUtils.lerp(0.98, 0.72, liftAlpha);
+      const wallTint = THREE.MathUtils.lerp(1.0, 0.76, liftAlpha);
       for (let i = 0; i < wallMeshes.length; i++) {
         const mesh = wallMeshes[i];
         const mat = mesh.material as THREE.MeshBasicMaterial;
         const isCurrentSpot =
           mesh.userData.row === 0 && mesh.userData.projectIndex === aIdx && liftAlpha > 0.65;
-        mat.opacity = isCurrentSpot ? 0.16 : 0.96;
+        mat.opacity = isCurrentSpot ? 0.14 : 0.98;
         mat.color.setScalar(wallTint);
       }
 
-      // Position & animate rigged 3D Isaac figure
-      // Centered on the lit circular floor during overhead crane; stands right beside the lifted card at floor level
-      isaacAvatar.root.position.x = THREE.MathUtils.lerp(0.05, isNarrow ? 0.82 : 0.44, eased);
-      isaacAvatar.root.position.z = THREE.MathUtils.lerp(0.25, isNarrow ? 0.95 : 1.08, eased);
-      isaacAvatar.root.rotation.y = THREE.MathUtils.lerp(0.18, 0.34, eased);
+      isaacAvatar.root.position.x = THREE.MathUtils.lerp(0.0, isNarrow ? 0.52 : 0.34, eased);
+      isaacAvatar.root.position.z = THREE.MathUtils.lerp(-0.15, isNarrow ? 0.68 : 0.88, eased);
+      isaacAvatar.root.rotation.y = THREE.MathUtils.lerp(0.18, 0.32, eased);
 
-      const avatarLookYaw = 0.28 + ptr.x * 0.22 - fractional * 0.35;
-      const avatarLookPitch = 0.14 - ptr.y * 0.1;
+      const avatarLookYaw = 0.26 + ptr.x * 0.2 - fractional * 0.32;
+      const avatarLookPitch = 0.14 - ptr.y * 0.08;
       isaacAvatar.update(elapsed, avatarLookYaw, avatarLookPitch);
 
-      cardBounceLight.intensity = 1.5 + liftAlpha * 5.2;
+      cardBounceLight.intensity = 1.4 + liftAlpha * 4.5;
 
       renderer.render(scene, camera);
     };
@@ -405,6 +422,7 @@ export function ThreeTunnelCanvas({
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
+      floorTex.dispose();
       curvedGeo.dispose();
       spotGeo.dispose();
       frameGeo.dispose();
