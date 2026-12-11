@@ -3,6 +3,7 @@ import type { TunnelProject } from "../data/portfolio";
 
 const TEX_W = 1024;
 const TEX_H = 640;
+const CANVAS_SCALE = 0.75;
 
 function wrapLines(
   ctx: CanvasRenderingContext2D,
@@ -354,6 +355,7 @@ function renderCardToCanvas(
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  ctx.setTransform(CANVAS_SCALE, 0, 0, CANVAS_SCALE, 0, 0);
 
   const leftW = Math.round(TEX_W * 0.46);
   const rightW = TEX_W - leftW;
@@ -444,8 +446,8 @@ export function createProjectCardTextures(
 ): THREE.CanvasTexture[] {
   return projects.map((project) => {
     const canvas = document.createElement("canvas");
-    canvas.width = TEX_W;
-    canvas.height = TEX_H;
+    canvas.width = Math.round(TEX_W * CANVAS_SCALE);
+    canvas.height = Math.round(TEX_H * CANVAS_SCALE);
 
     renderCardToCanvas(canvas, project);
 

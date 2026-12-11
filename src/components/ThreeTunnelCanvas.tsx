@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { TunnelProject } from "../data/portfolio";
 import { createProjectCardTextures } from "../lib/cardTextures";
 import { createRiggedIsaacAvatar } from "../lib/isaacRig";
+import { EditorialCardFace } from "./EditorialCardFace";
 
 interface ThreeTunnelCanvasProps {
   projects: TunnelProject[];
@@ -46,6 +47,7 @@ export function ThreeTunnelCanvas({
   onStepInside,
 }: ThreeTunnelCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   // Live reactive refs read inside the WebGL requestAnimationFrame loop without recreating the scene
   const stateRef = useRef({
@@ -69,16 +71,26 @@ export function ThreeTunnelCanvas({
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || webglUnavailable) return;
 
-    // --- Renderer ---
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: false,
-      powerPreference: "high-performance",
-    });
+    // --- Renderer (guarded so restricted WebGL never blanks the page) ---
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: "default",
+        failIfMajorPerformanceCaveat: false,
+      });
+    } catch {
+      setWebglUnavailable(true);
+      return;
+    }
+
+    const initW = Math.max(1, container.clientWidth || window.innerWidth);
+    const initH = Math.max(1, container.clientHeight || window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
@@ -87,6 +99,12 @@ export function ThreeTunnelCanvas({
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     container.appendChild(renderer.domElement);
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      setWebglUnavailable(true);
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onContextLost, false);
 
     // --- Scene & Atmosphere ---
     const scene = new THREE.Scene();
@@ -273,13 +291,16 @@ export function ThreeTunnelCanvas({
     // --- Resize Handling ---
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth;
-      const h = Math.max(1, container.clientHeight);
+      const w = Math.max(1, container.clientWidth || window.innerWidth);
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
     window.addEventListener("resize", handleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(container);
 
     // --- Render Loop ---
     let rafId = 0;
@@ -379,6 +400,8 @@ export function ThreeTunnelCanvas({
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", handleResize);
+      resizeObserver?.disconnect();
+      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
@@ -394,7 +417,45 @@ export function ThreeTunnelCanvas({
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [webglUnavailable]);
+
+  if (webglUnavailable) {
+    const activeProject = projects[activeIndex] ?? projects[0];
+    return (
+      <div
+        className="relative flex h-full w-full items-center justify-center overflow-hidden px-4 sm:px-8 md:justify-start md:pl-[7vw]"
+        style={{
+          background:
+            "radial-gradient(ellipse 65% 58% at 50% 62%, rgba(218,210,196,0.22) 0%, rgba(16,16,19,0.96) 72%)",
+        }}
+        aria-label="Portfolio spotlight gallery fallback"
+      >
+        <div
+          onClick={() => onStepInside(activeProject)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onStepInside(activeProject);
+            }
+          }}
+          className="relative aspect-[16/10] w-full max-w-[640px] cursor-pointer"
+        >
+          <EditorialCardFace
+            project={activeProject}
+            variant="spotlight"
+            onStepInside={() => onStepInside(activeProject)}
+          />
+        </div>
+        <img
+          src="./images/isaac-3d-avatar.webp"
+          alt="3D standing figure of Isaac Gbodimowo"
+          className="pointer-events-none fixed bottom-4 left-[56%] hidden h-[340px] w-auto -translate-x-1/2 object-contain drop-shadow-[0_20px_28px_rgba(0,0,0,0.75)] md:block"
+        />
+      </div>
+    );
+  }
 
   return (
     <div
