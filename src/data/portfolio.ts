@@ -1,0 +1,475 @@
+export type CardVisualKind =
+  | "image"
+  | "frameread"
+  | "crystal"
+  | "antigravity"
+  | "cisco"
+  | "ccna";
+
+export interface TunnelProject {
+  id: string;
+  slot: string; // "01" .. "09"
+  shortName: string; // Shown in the right-hand index rail
+  title: string; // Large serif display title
+  subtitle: string; // Category · Work XX
+  tagline: string; // Italic serif one-liner
+  summary: string;
+  year: string;
+  role: string;
+  category: string;
+  liveUrl: string;
+  repoUrl: string;
+  liveLabel: string;
+  /** Editorial card palette (reminiscent of curated gallery posters) */
+  cardBg: string;
+  cardInk: string;
+  cardMuted: string;
+  cardAccent: string;
+  cardBorder: string;
+  visualKind: CardVisualKind;
+  imageSrc?: string;
+  imageAlt?: string;
+  metrics: { label: string; value: string; detail: string }[];
+  tags: string[];
+  highlights: string[];
+  topology: string[];
+}
+
+export interface ExperienceItem {
+  period: string;
+  dates: string;
+  role: string;
+  organization: string;
+  location: string;
+  summary: string;
+  tags: string[];
+}
+
+export const PROFILE = {
+  brand: "Isaac Gbodimowo",
+  monogram: "IG",
+  role: "Software Engineer & Network Systems Specialist",
+  location: "Lagos, Nigeria",
+  email: "isaacgbodimowo@gmail.com",
+  github: "https://github.com/kiinnggss",
+  softwarePortfolio: "https://kiinnggss.github.io/isaac-portfolio/",
+  netopsPortfolio: "https://kiinnggss.github.io/isaac-netops-portfolio/",
+  resumePdf: "./Gbodimowo_Isaac_Resume.pdf",
+  bio: "Computer Science graduate (Babcock University) building offline-first Progressive Web Apps, full-stack web architectures, and resilient Cisco enterprise networks. Currently serving in IT and network infrastructure support across switching, wireless radios, and endpoint diagnostics.",
+  portrait: "./images/isaac-portrait.webp",
+  workspace: "./images/isaac-workspace.webp",
+  graduation: "./images/isaac-graduation.webp",
+};
+
+export const CRANE_BEATS = [
+  {
+    counter: "01 / 03",
+    title: "Isaac Gbodimowo.",
+    caption: "Nine production systems arranged in the round. Software, PWAs, and enterprise networks.",
+  },
+  {
+    counter: "02 / 03",
+    title: "Step down to the floor.",
+    caption: "Scroll to descend from the atrium ceiling into the curved gallery wall.",
+  },
+  {
+    counter: "03 / 03",
+    title: "Pull one off the wall.",
+    caption: "At the floor, a project lifts out and comes forward to meet you.",
+  },
+] as const;
+
+export const TUNNEL_PROJECTS: TunnelProject[] = [
+  {
+    id: "frameread",
+    slot: "01",
+    shortName: "FrameRead",
+    title: "FrameRead",
+    subtitle: "Offline PWA · Work 01",
+    tagline: "Direct EPUB and PDF engines with a spoiler-safe Living Story Bible.",
+    summary:
+      "An offline-first Progressive Web App e-reader for .epub and .pdf books built for Android mobile and desktop with zero backend. Combines continuous-scroll epubjs rendering and high-DPI pdfjs-dist TextLayer alignment with single-tap Entity X-Ray, dual-deck vibe-matched audiobook soundtracks, local folder auto-sync, and offline Web Share Target intake.",
+    year: "2026",
+    role: "Creator & Systems Architect",
+    category: "Progressive Web App",
+    liveUrl: "https://kiinnggss.github.io/frameread/",
+    repoUrl: "https://github.com/kiinnggss/frameread",
+    liveLabel: "Open FrameRead",
+    cardBg: "#F3EDE2",
+    cardInk: "#1B1712",
+    cardMuted: "#6B5E4E",
+    cardAccent: "#A67C37",
+    cardBorder: "rgba(27, 23, 18, 0.14)",
+    visualKind: "frameread",
+    metrics: [
+      { label: "Offline Core", value: "100% Local", detail: "IndexedDB blobs, notes & Story Bible" },
+      { label: "Story Audio", value: "Dual-Deck", detail: "6 streamed mood loops + Studio TTS" },
+      { label: "Entity X-Ray", value: "Ch. 1..N", detail: "Spoiler-safe character lookup" },
+    ],
+    tags: ["React 18", "TypeScript", "Vite PWA", "epubjs", "pdfjs-dist", "IndexedDB", "Compromise NLP"],
+    highlights: [
+      "Direct epubjs continuous-scroll controller and high-DPI pdfjs-dist renderer with Paper, Sepia, and OLED Obsidian themes.",
+      "Living Story Bible annotating characters and places across Chapters 1..N without spoiling unread passages.",
+      "Dual-deck HTMLAudioElement mood mixer with 3.2-second crossfades, speech auto-ducking, and lock-screen Media Session controls.",
+      "Persistent FileSystemDirectoryHandle folder sync and offline Service Worker POST /share-target capture.",
+    ],
+    topology: [
+      "Client Shell: Brass-gold editorial React + Tailwind PWA with zero-flash theme boot script.",
+      "Document Engines: Direct epubjs iframe controller, pdfjs-dist TextLayer engine, and local RAG Story Bible.",
+      "Audio Layer: Dual-deck 64 kbps MP3 mood loops paired with Studio cloud TTS and Web Speech fallback.",
+    ],
+  },
+  {
+    id: "car-pull",
+    slot: "02",
+    shortName: "CAR PULL",
+    title: "CAR PULL",
+    subtitle: "Lagos Transit · Work 02",
+    tagline: "Corridor-clustered commuter ridesharing built for Lagos arterial highways.",
+    summary:
+      "A peer-to-peer commuter ridesharing architecture tailored to Lagos traffic corridors including Third Mainland Bridge, Ikorodu Road, and Lekki-Epe Expressway. Clusters commuters by geospatial polygons, calculates automated route-split pricing, and streamlines driver pickups with a one-tap cockpit.",
+    year: "2026",
+    role: "Full-Stack Architect",
+    category: "Distributed Web Architecture",
+    liveUrl: "https://kiinnggss.github.io/car-pull/",
+    repoUrl: "https://github.com/kiinnggss/car-pull",
+    liveLabel: "Open CAR PULL",
+    cardBg: "#111315",
+    cardInk: "#F4F6F0",
+    cardMuted: "#9BA39A",
+    cardAccent: "#C8FF00",
+    cardBorder: "rgba(200, 255, 0, 0.22)",
+    visualKind: "image",
+    imageSrc: "./images/car-pull.webp",
+    imageAlt: "CAR PULL Volt-Obsidian commuter interface preview",
+    metrics: [
+      { label: "Corridor Match", value: "<45ms", detail: "Sub-second spatial polygon index" },
+      { label: "Fare Heuristic", value: "4-Tier", detail: "Distance + peak congestion index" },
+      { label: "Occupancy", value: "3.2x", detail: "Commuter seat efficiency gain" },
+    ],
+    tags: ["Next.js", "TypeScript", "Tailwind CSS", "PostgreSQL", "Geospatial Indexing", "Zustand"],
+    highlights: [
+      "Real-time corridor matching connecting drivers and verified passengers along shared arterial highways.",
+      "Automated route-split pricing factoring distance intervals and peak Lagos congestion windows.",
+      "Volt-Obsidian mobile cockpit with morning/evening presets, 5-minute arrival alerts, and escrow boarding.",
+    ],
+    topology: [
+      "Client Layer: Mobile-first Next.js client with low-bandwidth offline caching.",
+      "Spatial Engine: Bounding-box corridor intersection matching driver paths with pickup clusters.",
+      "Persistence: PostgreSQL with spatial indices and idempotent reservation transactions.",
+    ],
+  },
+  {
+    id: "crystal",
+    slot: "03",
+    shortName: "Crystal Vault",
+    title: "Crystal Vault",
+    subtitle: "Media Telemetry · Work 03",
+    tagline: "Frosted telemetry gauges, HTTP 206 streaming, and a device-isolated PIN vault.",
+    summary:
+      "A mobile-first video extraction and private media management PWA pairing a FastAPI backend with Server-Sent Events telemetry, parallel 8-worker downloads, HTTP 206 byte-range scrubbing, IndexedDB local vault storage, and tokenized M3U playlists for external VLC playback.",
+    year: "2026",
+    role: "Full-Stack Engineer",
+    category: "Media Streaming & PWA",
+    liveUrl: "https://video-downloader-7e07c.containers.snapdeploy.app",
+    repoUrl: "https://github.com/kiinnggss/video-downloader",
+    liveLabel: "Open Crystal",
+    cardBg: "#15181C",
+    cardInk: "#F3F5F7",
+    cardMuted: "#8F98A3",
+    cardAccent: "#A3E635",
+    cardBorder: "rgba(255, 255, 255, 0.12)",
+    visualKind: "crystal",
+    metrics: [
+      { label: "Live Telemetry", value: "<50ms", detail: "Real-time SSE speedometer stream" },
+      { label: "Streaming", value: "HTTP 206", detail: "Byte-range seekable media playback" },
+      { label: "Test Suite", value: "61 Tests", detail: "100% backend and vault pass rate" },
+    ],
+    tags: ["FastAPI", "React 19", "Python 3.12", "SSE", "HTTP 206", "IndexedDB", "yt-dlp"],
+    highlights: [
+      "Hardware-isolated device PIN vault allowing each client to secure and import local media independently.",
+      "Direct stream piping and parallel 8-worker chunk downloads with pause, byte-level resume, and clean cancel.",
+      "Tokenized M3U playlist export for desktop and mobile VLC and MX Player streaming.",
+    ],
+    topology: [
+      "Client Layer: React 19 Bento telemetry interface with IndexedDB offline vault persistence.",
+      "Streaming Gateway: FastAPI ASGI server handling SSE telemetry and RFC 7233 partial content.",
+      "Worker Engine: Thread-isolated extraction workers with curl_cffi TLS impersonation.",
+    ],
+  },
+  {
+    id: "sabbath-light",
+    slot: "04",
+    shortName: "Sabbath Light",
+    title: "Sabbath Light",
+    subtitle: "Worship & Study · Work 04",
+    tagline: "695 offline piano-rendered hymns, six Bible translations, and Sabbath School.",
+    summary:
+      "An offline-capable React 19 PWA uniting the 1985 Seventh-day Adventist Hymnal (#1-920) with on-device Salamander Grand Piano and Church Organ MIDI synthesis, three-edition Sabbath School quarterlies, a six-translation Bible reader, and IndexedDB study notes with JSON export.",
+    year: "2026",
+    role: "Creator & Audio Engineer",
+    category: "Digital Publishing PWA",
+    liveUrl: "https://kiinnggss.github.io/sabbath-light/",
+    repoUrl: "https://github.com/kiinnggss/sabbath-light",
+    liveLabel: "Open Sabbath Light",
+    cardBg: "#EFE9DD",
+    cardInk: "#1A1815",
+    cardMuted: "#686055",
+    cardAccent: "#B45309",
+    cardBorder: "rgba(26, 24, 21, 0.14)",
+    visualKind: "image",
+    imageSrc: "./images/sabbath-light.webp",
+    imageAlt: "Sabbath Light tactile hymnal and Bible study interface",
+    metrics: [
+      { label: "Offline Audio", value: "695 MIDIs", detail: "On-device PCM WAV piano synthesis" },
+      { label: "Bible Reader", value: "6 Versions", detail: "Bulk IndexedDB sync + compare" },
+      { label: "Study Notes", value: "Local + JSON", detail: "1-tap verse and hymn jump-back" },
+    ],
+    tags: ["React 19", "TypeScript", "Tailwind v4", "Workbox", "Web Audio API", "@tonejs/midi"],
+    highlights: [
+      "On-device Float32Array PCM mixer rendering 695 SATB MIDI tracks through Salamander Grand Piano and Organ samples.",
+      "Zero-backend background auto-sync caching the default Bible, active Sabbath School quarter, and all 695 MIDIs.",
+      "11 light and dark themes, custom 5x7 SVG dot-matrix hymn badge, and searchable cross-book study notes.",
+    ],
+    topology: [
+      "Client Shell: Tactile React 19 interface with 6 typography presets and persistent theme tokens.",
+      "Offline Layer: Workbox precaching + IndexedDB stores for bulk Bible chapters and study notes.",
+      "Audio Engine: 24 kHz stereo WAV synthesis with 45 Hz high-pass filtering and LRU Blob cache.",
+    ],
+  },
+  {
+    id: "narc-website",
+    slot: "05",
+    shortName: "NARC Portal",
+    title: "NARC Portal",
+    subtitle: "Civic Web · Work 05",
+    tagline: "Zero-build ceremonial portal with Nigerian state validation and Sheets intake.",
+    summary:
+      "A zero-backend informational and free recruitment website for the Nigerian Action Rangers Corps hosted on GitHub Pages. Built with semantic HTML5, ceremonial forest-green and gold CSS, a keyboard-navigable gallery lightbox, and a Google Apps Script intake bridge.",
+    year: "2026",
+    role: "Lead Designer & Developer",
+    category: "Static Web Architecture",
+    liveUrl: "https://kiinnggss.github.io/narc-website/",
+    repoUrl: "https://github.com/kiinnggss/narc-website",
+    liveLabel: "Open NARC Portal",
+    cardBg: "#0F241B",
+    cardInk: "#F4EFE6",
+    cardMuted: "#A5B5AA",
+    cardAccent: "#D4AF37",
+    cardBorder: "rgba(212, 175, 55, 0.28)",
+    visualKind: "image",
+    imageSrc: "./images/narc-website.webp",
+    imageAlt: "Nigerian Action Rangers Corps ceremonial web portal",
+    metrics: [
+      { label: "Hosting Cost", value: "$0 / mo", detail: "Pure GitHub Pages edge delivery" },
+      { label: "JS Overhead", value: "0 KB", detail: "Zero external framework dependencies" },
+      { label: "Intake Scope", value: "36 + FCT", detail: "Full Nigerian state & phone validation" },
+    ],
+    tags: ["HTML5", "CSS3", "Vanilla JS", "GitHub Pages", "Google Apps Script", "Google Sheets"],
+    highlights: [
+      "Ceremonial forest-green, gold, and crimson palette drawn directly from the official corps emblem.",
+      "Google Apps Script bridge with formula-injection neutralization and plain-text leading-zero phone formatting.",
+      "Keyboard-accessible gallery lightbox supporting Escape and arrow-key traversal.",
+    ],
+    topology: [
+      "Static Delivery: GitHub Pages serving semantic HTML5, CSS3, and compressed photography.",
+      "Serverless Intake: Apps Script Web App writing validated submissions straight to Google Sheets.",
+    ],
+  },
+  {
+    id: "antigravity-mobile",
+    slot: "06",
+    shortName: "Antigravity Voice",
+    title: "Antigravity Voice",
+    subtitle: "AI Systems · Work 06",
+    tagline: "Zero-build voice PWA and FastAPI supervisor for hands-free workstation control.",
+    summary:
+      "A mobile-first voice controller and streaming supervisor enabling continuous interaction with a Linux AI workstation from a phone. Combines Web Speech dictation, synthesized spoken replies, a live terminal drawer, HMAC SHA-256 auth, and one-scan Cloudflare Quick Tunnels.",
+    year: "2026",
+    role: "Systems Engineer",
+    category: "Distributed AI Systems",
+    liveUrl: "https://github.com/kiinnggss/joyboy_sys",
+    repoUrl: "https://github.com/kiinnggss/joyboy_sys",
+    liveLabel: "View Repository",
+    cardBg: "#121318",
+    cardInk: "#F2F3F7",
+    cardMuted: "#8E93A4",
+    cardAccent: "#60A5FA",
+    cardBorder: "rgba(96, 165, 250, 0.24)",
+    visualKind: "antigravity",
+    metrics: [
+      { label: "Stream Latency", value: "<15ms", detail: "SSE token delivery to mobile" },
+      { label: "Test Suite", value: "66 Tests", detail: "100% unit and E2E pass rate" },
+      { label: "Bundle Size", value: "0 KB", detail: "Zero-build vanilla PWA shell" },
+    ],
+    tags: ["FastAPI", "Python 3.12", "Asyncio", "SSE", "Web Speech API", "Cloudflare Tunnel", "HMAC"],
+    highlights: [
+      "Asynchronous subprocess supervisor with stream-json parsing and concurrent stderr draining to prevent pipe deadlocks.",
+      "Regex speech sanitizer converting code fences, markdown, and URLs into clean spoken sentences.",
+      "Constant-time PIN auth, HMAC SHA-256 signed sessions, and automated QR code tunnel onboarding.",
+    ],
+    topology: [
+      "Mobile PWA: Vanilla Web Speech client with slide-up terminal drawer and bounded DOM pruning.",
+      "Edge Gateway: Cloudflare Quick Tunnel terminating HTTPS to local FastAPI ASGI server.",
+      "Supervisor: Asyncio process controller managing CLI streaming and graceful shutdown.",
+    ],
+  },
+  {
+    id: "cisco-defense",
+    slot: "07",
+    shortName: "Cisco Defense",
+    title: "Cisco Defense",
+    subtitle: "Enterprise NetOps · Work 07",
+    tagline: "Three-tier multi-VLAN topology with HSRP v2 failover and extended ACLs.",
+    summary:
+      "A fault-tolerant enterprise infrastructure modeled in Cisco Packet Tracer to CCNA 200-301 standards. Implements Core-Distribution-Access segmentation, 802.1Q Router-on-a-Stick, HSRP v2 dual-gateway redundancy, dynamic NAT overload (PAT), sticky MAC port security, and server-farm ACLs.",
+    year: "2025",
+    role: "Network Architect",
+    category: "Enterprise Networking",
+    liveUrl: "https://github.com/kiinnggss/ccna-interactive-hub",
+    repoUrl: "https://github.com/kiinnggss/ccna-interactive-hub",
+    liveLabel: "View Topology",
+    cardBg: "#0D1520",
+    cardInk: "#ECF3FA",
+    cardMuted: "#869BB2",
+    cardAccent: "#38BDF8",
+    cardBorder: "rgba(56, 189, 248, 0.24)",
+    visualKind: "cisco",
+    metrics: [
+      { label: "Segmentation", value: "100%", detail: "Isolated VLAN 10 / 20 / 30 domains" },
+      { label: "HSRP Failover", value: "<3.0s", detail: "Active/Standby preempt convergence" },
+      { label: "Port Defense", value: "Sticky MAC", detail: "Auto-shutdown on rogue endpoints" },
+    ],
+    tags: ["Cisco IOS", "CCNA 200-301", "HSRP v2", "802.1Q VLAN", "NAT / PAT", "Extended ACLs"],
+    highlights: [
+      "Dual Cisco 2911 ISR gateways running HSRP v2 with MD5 authentication and priority 110/100 preemption.",
+      "Extended IPv4 ACLs restricting SSH and HTTPS access to internal server subnets while logging violations.",
+      "Catalyst 2960 access switches enforcing sticky MAC port security and DHCP relay forwarding.",
+    ],
+    topology: [
+      "Access Layer: Catalyst 2960 switches with 802.1Q trunks and sticky MAC enforcement.",
+      "Distribution Layer: Dual 2911 ISR routers sharing virtual gateway 192.168.10.1.",
+      "WAN Edge: Dynamic NAT overload translating internal private subnets to public serial space.",
+    ],
+  },
+  {
+    id: "ccna-studio",
+    slot: "08",
+    shortName: "CCNA Studio",
+    title: "CCNA Studio",
+    subtitle: "Interactive Labs · Work 08",
+    tagline: "Hands-on routing, subnetting, and CLI lab workbench for network engineers.",
+    summary:
+      "A browser-based study and lab platform built to practice Cisco IOS configuration, CIDR subnetting, VLAN trunking, and packet-path reasoning without heavyweight VM overhead.",
+    year: "2025",
+    role: "Creator & Developer",
+    category: "Developer & NetOps Tooling",
+    liveUrl: "https://github.com/kiinnggss/ccna-studio",
+    repoUrl: "https://github.com/kiinnggss/ccna-studio",
+    liveLabel: "View CCNA Studio",
+    cardBg: "#ECE8DF",
+    cardInk: "#171A1E",
+    cardMuted: "#5E6670",
+    cardAccent: "#1D4ED8",
+    cardBorder: "rgba(23, 26, 30, 0.14)",
+    visualKind: "ccna",
+    metrics: [
+      { label: "Curriculum", value: "200-301", detail: "Aligned to official CCNA exam domains" },
+      { label: "Workflow", value: "Zero VM", detail: "Instant browser CLI & topology drills" },
+      { label: "Companion", value: "3 Repos", detail: "Hub, Studio & Curriculum Builder" },
+    ],
+    tags: ["React", "TypeScript", "Cisco IOS", "Subnetting", "Routing Labs", "Tailwind CSS"],
+    highlights: [
+      "Interactive CIDR and VLSM calculation drills with immediate binary boundary breakdowns.",
+      "Structured IOS configuration scenarios covering OSPF, VLANs, ACLs, and NAT troubleshooting.",
+      "Part of a three-part CCNA learning ecosystem alongside Interactive Hub and Curriculum Builder.",
+    ],
+    topology: [
+      "Frontend Lab: Interactive state machine validating Cisco IOS command sequences in browser.",
+      "Scenario Engine: Modular JSON lab definitions spanning switching, routing, and security.",
+    ],
+  },
+  {
+    id: "isaac-profile",
+    slot: "09",
+    shortName: "About Isaac",
+    title: "Isaac Gbodimowo",
+    subtitle: "Profile & Resume · Work 09",
+    tagline: "Software engineering meets physical-layer infrastructure in Lagos, Nigeria.",
+    summary:
+      "B.Sc. Computer Science graduate from Babcock University combining full-stack TypeScript and Python systems with hands-on Cisco switching, wireless radios, structured cabling, and hardware diagnostics at Tosett Agro Allied Industry.",
+    year: "2021 - 2026",
+    role: "Software & NetOps Engineer",
+    category: "Profile & Credentials",
+    liveUrl: "https://kiinnggss.github.io/isaac-portfolio/",
+    repoUrl: "https://github.com/kiinnggss",
+    liveLabel: "Open Main Portfolio",
+    cardBg: "#E9E2D5",
+    cardInk: "#161412",
+    cardMuted: "#625B51",
+    cardAccent: "#9A6B2F",
+    cardBorder: "rgba(22, 20, 18, 0.16)",
+    visualKind: "image",
+    imageSrc: "./images/isaac-portrait.webp",
+    imageAlt: "Official portrait of Gbodimowo Isaac",
+    metrics: [
+      { label: "Degree", value: "B.Sc. CS", detail: "Babcock University (2021 - 2025)" },
+      { label: "Current Role", value: "NYSC IT", detail: "Tosett Agro Allied Infrastructure" },
+      { label: "Location", value: "Lagos", detail: "Available for remote & hybrid roles" },
+    ],
+    tags: ["TypeScript", "React / Next.js", "Python / FastAPI", "Cisco IOS", "Structured Cabling", "PWA"],
+    highlights: [
+      "IT & Network Infrastructure Support (NYSC) at Tosett Agro Allied: Cisco switches, wireless radios, UPS, printers, and RJ45 cabling.",
+      "Computer Science & Programming Instructor at Edkints International School: Python, algorithms, and debugging labs.",
+      "Web Developer Intern at Hoffenheim Tech: production client portals, REST APIs, and technical handover.",
+    ],
+    topology: [
+      "Software Portfolio: https://kiinnggss.github.io/isaac-portfolio/",
+      "NetOps Portfolio: https://kiinnggss.github.io/isaac-netops-portfolio/",
+      "Direct Contact: isaacgbodimowo@gmail.com",
+    ],
+  },
+];
+
+export const EXPERIENCE: ExperienceItem[] = [
+  {
+    period: "NYSC · Infrastructure",
+    dates: "2026 - Present",
+    role: "IT & Network Infrastructure Support",
+    organization: "Tosett Agro Allied Industry",
+    location: "Ogun State, Nigeria",
+    summary:
+      "Commissioned Cisco switches, network hubs, and wireless radios; terminated RJ45 structured cabling; diagnosed desktops, printers, and UPS units.",
+    tags: ["Cisco Switching", "Wireless Radios", "RJ45 Cabling", "Hardware Diagnostics"],
+  },
+  {
+    period: "Instruction",
+    dates: "2025",
+    role: "Computer Science & Programming Instructor",
+    organization: "Edkints International School",
+    location: "Lagos, Nigeria",
+    summary:
+      "Taught Python programming, algorithmic problem-solving, structured debugging, and computer hardware fundamentals.",
+    tags: ["Python", "Algorithms", "Curriculum Design"],
+  },
+  {
+    period: "Industry",
+    dates: "2023",
+    role: "Web Developer Intern",
+    organization: "Hoffenheim Tech",
+    location: "Lagos, Nigeria",
+    summary:
+      "Built client web portals, REST API integrations, sanitized intake pipelines, and responsive component systems.",
+    tags: ["React", "Next.js", "Node.js", "REST APIs"],
+  },
+  {
+    period: "Education",
+    dates: "2021 - 2025",
+    role: "B.Sc. in Computer Science",
+    organization: "Babcock University",
+    location: "Ogun / Lagos, Nigeria",
+    summary:
+      "Core training across operating systems, data structures, relational databases, and practical Cisco networking labs.",
+    tags: ["Computer Science", "Networking", "Databases"],
+  },
+];
