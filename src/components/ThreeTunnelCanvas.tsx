@@ -423,6 +423,8 @@ export function ThreeTunnelCanvas({
         const breath = Math.sin(elapsed * 1.45);
         const breathY = breath * 0.008;
         const armSway = Math.sin(elapsed * 1.1) * 0.022 + breath * 0.008;
+        const observeScan = Math.sin(elapsed * 0.65) * 0.045 * frame.floorWeight;
+        const cardGlance = 0.055 * frame.liftAlpha;
         // Three.js Z rotation is CCW positive (+Y up): left arm rotates +RELAXED_ARM_RAD (inward)
         flowArmLPivot.rotation.z = RELAXED_ARM_RAD - armSway;
         flowArmRPivot.rotation.z = -RELAXED_ARM_RAD + armSway;
@@ -430,7 +432,7 @@ export function ThreeTunnelCanvas({
         flowArmRPivot.position.y = flowOriginY - FLOW_PIVOTS.rightShoulder.v * flowH + breathY;
         flowBodyPivot.position.y = flowOriginY - 0.5 * flowH + breathY * 0.65;
         flowHeadPivot.position.y = flowOriginY - FLOW_PIVOTS.neck.v * flowH + breathY;
-        flowHeadPivot.rotation.z = Math.max(-0.12, Math.min(0.12, frame.avatarLookYaw * 0.14));
+        flowHeadPivot.rotation.z = Math.max(-0.14, Math.min(0.14, cardGlance + observeScan + frame.avatarLookYaw * 0.14));
       } else {
         isaacAvatar.root.rotation.y = frame.avatarRotY;
         isaacAvatar.update(elapsed, frame.avatarLookYaw, frame.avatarLookPitch);

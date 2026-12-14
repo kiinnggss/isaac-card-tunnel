@@ -500,8 +500,14 @@ export function mountCanvas2DTunnel(
         const breath = Math.sin(time * 1.45);
         const breathY = breath * drawH * 0.0038;
         const armSway = Math.sin(time * 1.1) * 0.022 + breath * 0.008;
-        const headTilt = Math.max(-0.12, Math.min(0.12, -lookYaw * 0.14));
-        const headShiftX = Math.max(-drawW * 0.018, Math.min(drawW * 0.018, -lookYaw * drawW * 0.024));
+        // Observe the lifted card on the left while facing the visitor, glancing across as cards switch
+        const observeScan = Math.sin(time * 0.65) * 0.045 * frame.floorWeight;
+        const cardGlance = -0.055 * frame.liftAlpha;
+        const headTilt = Math.max(-0.14, Math.min(0.14, cardGlance + observeScan - lookYaw * 0.14));
+        const headShiftX = Math.max(
+          -drawW * 0.022,
+          Math.min(drawW * 0.022, (cardGlance + observeScan - lookYaw * 0.2) * drawW * 0.12)
+        );
 
         const drawLayerRotated = (
           img: HTMLImageElement,
