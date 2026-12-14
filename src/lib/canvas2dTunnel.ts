@@ -1,0 +1,670 @@
+import * as THREE from "three";
+import type { TunnelProject } from "../data/portfolio";
+import { createProjectCardTextures } from "./cardTextures";
+import {
+  CARD_H,
+  CARD_W,
+  SPOT_H,
+  SPOT_W,
+  buildWallSlots,
+  computeTunnelFrame,
+  concaveCardPoint,
+  createTunnelFrame,
+  isDetachedSlot,
+  type TunnelInput,
+} from "./tunnelMath";
+
+/**
+ * Software 3D renderer for browsers where WebGL2 is unavailable or blocked.
+ * Uses THREE's CPU-side camera and matrix math, then draws the same scene
+ * (floor pool, 104-card concave wall, lifted card, Isaac figure) with Canvas 2D
+ * perspective-subdivided textured triangles.
+ */
+
+export interface Canvas2DTunnelState extends TunnelInput {
+  projects: TunnelProject[];
+  onSelectProject: (index: number) => void;
+  onStepInside: (project: TunnelProject) => void;
+}
+
+const NEAR = 0.3;
+const FLOOR_FADE_RADIUS = 20.5;
+const FLOOR_STOPS: [number, [number, number, number]][] = [
+  [0.0, [0xef, 0xea, 0xe0]],
+  [0.18, [0xd8, 0xd1, 0xc6]],
+  [0.36, [0x9c, 0x96, 0x8c]],
+  [0.56, [0x3c, 0x3a, 0x36]],
+  [0.74, [0x10, 0x10, 0x12]],
+  [0.86, [0x00, 0x00, 0x00]],
+];
+
+function floorColor(t: number): string {
+  for (let i = 1; i < FLOOR_STOPS.length; i++) {
+    const [t1, c1] = FLOOR_STOPS[i];
+    if (t <= t1) {
+      const [t0, c0] = FLOOR_STOPS[i - 1];
+      const k = (t - t0) / Math.max(0.0001, t1 - t0);
+      const r = Math.round(c0[0] + (c1[0] - c0[0]) * k);
+      const g = Math.round(c0[1] + (c1[1] - c0[1]) * k);
+      const b = Math.round(c0[2] + (c1[2] - c0[2]) * k);
+      return `rgb(${r},${g},${b})`;
+    }
+  }
+  return "rgb(0,0,0)";
+}
+
+// --- Isaac figure as projected capsules / spheres (avatar-local, faces -Z, feet at y = 0) ---
+interface BodyPart {
+  a: [number, number, number];
+  b?: [number, number, number];
+  r: number;
+  color: string;
+  head?: boolean;
+  upper?: boolean;
+}
+
+const NAVY = "#1c2740";
+const LAPEL = "#151e33";
+const SHIRT = "#f1efe9";
+const SKIN = "#5c3624";
+const HAIR = "#171514";
+const SHOE = "#f2f0eb";
+const DARK = "#121214";
+
+const BODY_PARTS: BodyPart[] = [
+  // Legs and white sneakers
+  { a: [-0.125, 0.12, 0], b: [-0.125, 0.86, 0], r: 0.088, color: NAVY },
+  { a: [0.125, 0.12, 0], b: [0.125, 0.86, 0], r: 0.088, color: NAVY },
+  { a: [-0.125, 0.055, 0.04], b: [-0.125, 0.055, -0.2], r: 0.06, color: SHOE },
+  { a: [0.125, 0.055, 0.04], b: [0.125, 0.055, -0.2], r: 0.06, color: SHOE },
+  // Pelvis, jacket torso, broad shoulders
+  { a: [-0.1, 0.96, 0], b: [0.1, 0.96, 0], r: 0.17, color: NAVY, upper: true },
+  { a: [0, 1.08, 0], b: [0, 1.42, 0], r: 0.215, color: NAVY, upper: true },
+  { a: [-0.24, 1.53, 0], b: [0.24, 1.53, 0], r: 0.115, color: NAVY, upper: true },
+  // Shirt V, lapels, and tie on the front (-Z)
+  { a: [0, 1.5, -0.12], b: [0, 1.38, -0.15], r: 0.055, color: SHIRT, upper: true },
+  { a: [-0.07, 1.5, -0.15], b: [-0.03, 1.32, -0.17], r: 0.025, color: LAPEL, upper: true },
+  { a: [0.07, 1.5, -0.15], b: [0.03, 1.32, -0.17], r: 0.025, color: LAPEL, upper: true },
+  { a: [0, 1.46, -0.18], b: [0, 1.25, -0.18], r: 0.022, color: DARK, upper: true },
+  // Arms and hands
+  { a: [-0.3, 1.5, 0], b: [-0.335, 1.03, -0.01], r: 0.068, color: NAVY, upper: true },
+  { a: [0.3, 1.5, 0], b: [0.335, 1.03, -0.01], r: 0.068, color: NAVY, upper: true },
+  { a: [-0.336, 0.96, -0.015], r: 0.056, color: SKIN, upper: true },
+  { a: [0.336, 0.96, -0.015], r: 0.056, color: SKIN, upper: true },
+  // Collar, neck, head, cropped hair, sunglasses
+  { a: [0, 1.62, 0], r: 0.1, color: SHIRT, upper: true },
+  { a: [0, 1.64, 0], b: [0, 1.74, 0], r: 0.07, color: SKIN, upper: true, head: true },
+  { a: [0, 1.85, 0], r: 0.152, color: SKIN, upper: true, head: true },
+  { a: [0, 1.885, 0.02], r: 0.142, color: HAIR, upper: true, head: true },
+  { a: [-0.052, 1.86, -0.142], r: 0.028, color: DARK, upper: true, head: true },
+  { a: [0.052, 1.86, -0.142], r: 0.028, color: DARK, upper: true, head: true },
+];
+
+interface HitPoly {
+  kind: "wall" | "spotlight";
+  projectIndex: number;
+  poly: number[];
+}
+
+function pointInPolygon(x: number, y: number, poly: number[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const xi = poly[i];
+    const yi = poly[i + 1];
+    const xj = poly[j];
+    const yj = poly[j + 1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Draws one affine-mapped textured triangle, expanded ~0.7px to hide seams. */
+function drawTexturedTriangle(
+  ctx: CanvasRenderingContext2D,
+  img: CanvasImageSource,
+  imgW: number,
+  imgH: number,
+  x0: number, y0: number, x1: number, y1: number, x2: number, y2: number,
+  u0: number, v0: number, u1: number, v1: number, u2: number, v2: number
+) {
+  const du1 = u1 - u0;
+  const dv1 = v1 - v0;
+  const du2 = u2 - u0;
+  const dv2 = v2 - v0;
+  const det = du1 * dv2 - du2 * dv1;
+  if (Math.abs(det) < 1e-6) return;
+
+  const cx = (x0 + x1 + x2) / 3;
+  const cy = (y0 + y1 + y2) / 3;
+  const grow = (x: number, y: number): [number, number] => {
+    const dx = x - cx;
+    const dy = y - cy;
+    const d = Math.hypot(dx, dy) || 1;
+    return [x + (dx / d) * 0.7, y + (dy / d) * 0.7];
+  };
+  const [ex0, ey0] = grow(x0, y0);
+  const [ex1, ey1] = grow(x1, y1);
+  const [ex2, ey2] = grow(x2, y2);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(ex0, ey0);
+  ctx.lineTo(ex1, ey1);
+  ctx.lineTo(ex2, ey2);
+  ctx.closePath();
+  ctx.clip();
+
+  const dx1 = x1 - x0;
+  const dy1 = y1 - y0;
+  const dx2 = x2 - x0;
+  const dy2 = y2 - y0;
+  const a = (dx1 * dv2 - dx2 * dv1) / det;
+  const b = (dy1 * dv2 - dy2 * dv1) / det;
+  const c = (dx2 * du1 - dx1 * du2) / det;
+  const d = (dy2 * du1 - dy1 * du2) / det;
+  const e = x0 - a * u0 - c * v0;
+  const f = y0 - b * u0 - d * v0;
+  ctx.transform(a, b, c, d, e, f);
+
+  // Only sample the texture region this triangle covers
+  const pad = 2;
+  const sx = Math.max(0, Math.floor(Math.min(u0, u1, u2) - pad));
+  const sy = Math.max(0, Math.floor(Math.min(v0, v1, v2) - pad));
+  const ex = Math.min(imgW, Math.ceil(Math.max(u0, u1, u2) + pad));
+  const ey = Math.min(imgH, Math.ceil(Math.max(v0, v1, v2) + pad));
+  if (ex > sx && ey > sy) {
+    ctx.drawImage(img, sx, sy, ex - sx, ey - sy, sx, sy, ex - sx, ey - sy);
+  }
+  ctx.restore();
+}
+
+export function mountCanvas2DTunnel(
+  container: HTMLDivElement,
+  getState: () => Canvas2DTunnelState
+): () => void {
+  const canvas = document.createElement("canvas");
+  canvas.style.display = "block";
+  canvas.style.width = "100%";
+  canvas.style.height = "100%";
+  canvas.setAttribute("aria-hidden", "true");
+  container.appendChild(canvas);
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    container.removeChild(canvas);
+    return () => {};
+  }
+
+  const projects = getState().projects;
+  const textures = createProjectCardTextures(projects, 1);
+  const images = textures.map((t) => t.image as HTMLCanvasElement);
+
+  const camera = new THREE.PerspectiveCamera(68, 1, NEAR, 120);
+  const ring = new THREE.Object3D();
+  const slots = buildWallSlots(projects.length);
+  const cardNodes = slots.map((slot) => {
+    const node = new THREE.Object3D();
+    node.position.copy(slot.position);
+    node.rotation.order = "YXZ";
+    node.rotation.y = -slot.theta;
+    node.rotation.x = slot.tiltX;
+    ring.add(node);
+    return node;
+  });
+  const spotNode = new THREE.Object3D();
+  spotNode.rotation.order = "YXZ";
+  const avatarNode = new THREE.Object3D();
+
+  // Precompute local grid points per card resolution so the per-frame work is just matrix math
+  const localGridCache = new Map<string, Float32Array>();
+  const getLocalGrid = (nx: number, ny: number, radius: number, concave: boolean, w: number, h: number) => {
+    const key = `${nx}x${ny}:${radius}:${concave ? 1 : 0}:${w}:${h}`;
+    let grid = localGridCache.get(key);
+    if (!grid) {
+      grid = new Float32Array((nx + 1) * (ny + 1) * 3);
+      const v = new THREE.Vector3();
+      let k = 0;
+      for (let j = 0; j <= ny; j++) {
+        for (let i = 0; i <= nx; i++) {
+          const lx = -w / 2 + (w * i) / nx;
+          const ly = h / 2 - (h * j) / ny;
+          if (concave) concaveCardPoint(lx, ly, radius, v);
+          else v.set(lx, ly, 0);
+          grid[k++] = v.x;
+          grid[k++] = v.y;
+          grid[k++] = v.z;
+        }
+      }
+      localGridCache.set(key, grid);
+    }
+    return grid;
+  };
+
+  const frame = createTunnelFrame();
+  let width = 1;
+  let height = 1;
+  let dpr = 1;
+  let focal = 1;
+  let hitPolys: HitPoly[] = [];
+
+  const handleResize = () => {
+    width = Math.max(1, container.clientWidth || window.innerWidth);
+    height = Math.max(1, container.clientHeight || window.innerHeight);
+    dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  };
+  handleResize();
+  window.addEventListener("resize", handleResize);
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
+  resizeObserver?.observe(container);
+
+  // Scratch buffers
+  const camMat = new THREE.Matrix4();
+  const tmp = new THREE.Vector3();
+  let camPts = new Float32Array(9 * 6 * 3);
+  let scrPts = new Float32Array(9 * 6 * 2);
+
+  const projectX = (x: number, z: number) => width / 2 + (x / -z) * focal;
+  const projectY = (y: number, z: number) => height / 2 - (y / -z) * focal;
+
+  /** Clip a camera-space polygon against the near plane and fill it in screen space. */
+  const fillCameraPolygon = (pts: number[][], style: string) => {
+    const clipped: number[][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const cur = pts[i];
+      const prev = pts[(i + pts.length - 1) % pts.length];
+      const curIn = cur[2] <= -NEAR;
+      const prevIn = prev[2] <= -NEAR;
+      if (curIn !== prevIn) {
+        const t = (-NEAR - prev[2]) / (cur[2] - prev[2]);
+        clipped.push([
+          prev[0] + (cur[0] - prev[0]) * t,
+          prev[1] + (cur[1] - prev[1]) * t,
+          -NEAR,
+        ]);
+      }
+      if (curIn) clipped.push(cur);
+    }
+    if (clipped.length < 3) return;
+    ctx.beginPath();
+    clipped.forEach((p, i) => {
+      const sx = projectX(p[0], p[2]);
+      const sy = projectY(p[1], p[2]);
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    ctx.closePath();
+    ctx.fillStyle = style;
+    ctx.fill();
+  };
+
+  const floorRing = (cx: number, cz: number, rx: number, rz: number, angle: number, segments: number) => {
+    const pts: number[][] = [];
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    for (let s = 0; s < segments; s++) {
+      const t = (s / segments) * Math.PI * 2;
+      const lx = Math.cos(t) * rx;
+      const lz = Math.sin(t) * rz;
+      tmp.set(cx + lx * ca - lz * sa, 0, cz + lx * sa + lz * ca);
+      tmp.applyMatrix4(camera.matrixWorldInverse);
+      pts.push([tmp.x, tmp.y, tmp.z]);
+    }
+    return pts;
+  };
+
+  const drawFloor = () => {
+    const steps = 34;
+    const maxR = FLOOR_FADE_RADIUS * 0.86;
+    for (let k = 0; k < steps; k++) {
+      const r = maxR * (1 - k / steps);
+      const mid = r - maxR / steps / 2;
+      fillCameraPolygon(floorRing(0, 0, r, r, 0, 56), floorColor(Math.max(0, mid) / FLOOR_FADE_RADIUS));
+    }
+    // Soft shadow of Isaac falling toward the upper-left (away from the front-right spotlight)
+    const shadowAngle = Math.atan2(-0.55, -0.5);
+    fillCameraPolygon(floorRing(-0.22, -0.24, 0.78, 0.38, shadowAngle, 24), "rgba(0,0,0,0.18)");
+    fillCameraPolygon(floorRing(-0.18, -0.2, 0.6, 0.3, shadowAngle, 24), "rgba(0,0,0,0.22)");
+    fillCameraPolygon(floorRing(-0.12, -0.14, 0.4, 0.22, shadowAngle, 20), "rgba(0,0,0,0.3)");
+  };
+
+  /**
+   * Transforms a card grid into camera and screen space, then draws it as
+   * textured triangles. Returns the screen outline when fully in front of the camera.
+   */
+  const drawCard = (
+    node: THREE.Object3D,
+    img: HTMLCanvasElement,
+    w: number,
+    h: number,
+    radius: number,
+    concave: boolean,
+    alpha: number,
+    forceDense: boolean
+  ): number[] | null => {
+    camMat.multiplyMatrices(camera.matrixWorldInverse, node.matrixWorld);
+
+    // Visibility and level-of-detail from the 4 corners
+    let anyFront = false;
+    let anyBehind = false;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let c = 0; c < 4; c++) {
+      const lx = c % 2 === 0 ? -w / 2 : w / 2;
+      const ly = c < 2 ? h / 2 : -h / 2;
+      if (concave) concaveCardPoint(lx, ly, radius, tmp);
+      else tmp.set(lx, ly, 0);
+      tmp.applyMatrix4(camMat);
+      if (tmp.z <= -NEAR) {
+        anyFront = true;
+        const sx = projectX(tmp.x, tmp.z);
+        const sy = projectY(tmp.y, tmp.z);
+        minX = Math.min(minX, sx);
+        maxX = Math.max(maxX, sx);
+        minY = Math.min(minY, sy);
+        maxY = Math.max(maxY, sy);
+      } else {
+        anyBehind = true;
+      }
+    }
+    if (!anyFront) return null;
+    if (!anyBehind && (maxX < 0 || minX > width || maxY < 0 || minY > height)) return null;
+
+    const size = anyBehind ? 9999 : Math.max(maxX - minX, maxY - minY);
+    let nx = 1;
+    let ny = 1;
+    if (forceDense || size > 620) {
+      nx = 8;
+      ny = 5;
+    } else if (size > 260) {
+      nx = 5;
+      ny = 3;
+    } else if (size > 90) {
+      nx = 3;
+      ny = 2;
+    }
+
+    const grid = getLocalGrid(nx, ny, radius, concave, w, h);
+    const count = (nx + 1) * (ny + 1);
+    if (camPts.length < count * 3) {
+      camPts = new Float32Array(count * 3);
+      scrPts = new Float32Array(count * 2);
+    }
+    for (let p = 0; p < count; p++) {
+      tmp.set(grid[p * 3], grid[p * 3 + 1], grid[p * 3 + 2]).applyMatrix4(camMat);
+      camPts[p * 3] = tmp.x;
+      camPts[p * 3 + 1] = tmp.y;
+      camPts[p * 3 + 2] = tmp.z;
+      if (tmp.z <= -NEAR) {
+        scrPts[p * 2] = projectX(tmp.x, tmp.z);
+        scrPts[p * 2 + 1] = projectY(tmp.y, tmp.z);
+      }
+    }
+
+    const iw = img.width;
+    const ih = img.height;
+    const front = (p: number) => camPts[p * 3 + 2] <= -NEAR;
+    ctx.globalAlpha = alpha;
+
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const tl = j * (nx + 1) + i;
+        const tr = tl + 1;
+        const bl = tl + nx + 1;
+        const br = bl + 1;
+        const u0 = (i / nx) * iw;
+        const u1 = ((i + 1) / nx) * iw;
+        const v0 = (j / ny) * ih;
+        const v1 = ((j + 1) / ny) * ih;
+
+        if (front(tl) && front(tr) && front(bl)) {
+          const ax = scrPts[tl * 2], ay = scrPts[tl * 2 + 1];
+          const bx = scrPts[tr * 2], by = scrPts[tr * 2 + 1];
+          const cx = scrPts[bl * 2], cy = scrPts[bl * 2 + 1];
+          if ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay) > 0.5) {
+            drawTexturedTriangle(ctx, img, iw, ih, ax, ay, bx, by, cx, cy, u0, v0, u1, v0, u0, v1);
+          }
+        }
+        if (front(tr) && front(br) && front(bl)) {
+          const ax = scrPts[tr * 2], ay = scrPts[tr * 2 + 1];
+          const bx = scrPts[br * 2], by = scrPts[br * 2 + 1];
+          const cx = scrPts[bl * 2], cy = scrPts[bl * 2 + 1];
+          if ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay) > 0.5) {
+            drawTexturedTriangle(ctx, img, iw, ih, ax, ay, bx, by, cx, cy, u1, v0, u1, v1, u0, v1);
+          }
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    if (anyBehind) return null;
+    // Outline (top edge, right edge, bottom edge reversed, left edge reversed)
+    const outline: number[] = [];
+    for (let i = 0; i <= nx; i++) outline.push(scrPts[i * 2], scrPts[i * 2 + 1]);
+    for (let j = 1; j <= ny; j++) {
+      const p = j * (nx + 1) + nx;
+      outline.push(scrPts[p * 2], scrPts[p * 2 + 1]);
+    }
+    for (let i = nx - 1; i >= 0; i--) {
+      const p = ny * (nx + 1) + i;
+      outline.push(scrPts[p * 2], scrPts[p * 2 + 1]);
+    }
+    for (let j = ny - 1; j >= 1; j--) {
+      const p = j * (nx + 1);
+      outline.push(scrPts[p * 2], scrPts[p * 2 + 1]);
+    }
+    return outline;
+  };
+
+  const drawAvatar = (time: number, lookYaw: number) => {
+    avatarNode.rotation.y = frame.avatarRotY;
+    avatarNode.updateMatrixWorld(true);
+    camMat.multiplyMatrices(camera.matrixWorldInverse, avatarNode.matrixWorld);
+
+    const breath = Math.sin(time * 1.45) * 0.009;
+    const headYaw = lookYaw * 0.6;
+    const hc = Math.cos(headYaw);
+    const hs = Math.sin(headYaw);
+
+    const toCam = (p: [number, number, number], part: BodyPart, out: THREE.Vector3) => {
+      let x = p[0];
+      let z = p[2];
+      if (part.head) {
+        // Rotate head parts about the neck pivot toward the lifted card
+        const rx = x * hc + z * hs;
+        const rz = -x * hs + z * hc;
+        x = rx;
+        z = rz;
+      }
+      return out.set(x, p[1] + (part.upper ? breath : 0), z).applyMatrix4(camMat);
+    };
+
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const drawList: { depth: number; ax: number; ay: number; bx: number; by: number; sr: number; part: BodyPart }[] = [];
+    for (const part of BODY_PARTS) {
+      toCam(part.a, part, a);
+      if (part.b) toCam(part.b, part, b);
+      else b.copy(a);
+      if (a.z > -NEAR || b.z > -NEAR) continue;
+      const midZ = (a.z + b.z) / 2;
+      drawList.push({
+        depth: midZ,
+        ax: projectX(a.x, a.z),
+        ay: projectY(a.y, a.z),
+        bx: projectX(b.x, b.z),
+        by: projectY(b.y, b.z),
+        sr: Math.max(0.6, (part.r * focal) / -midZ),
+        part,
+      });
+    }
+    drawList.sort((p, q) => p.depth - q.depth);
+
+    ctx.lineCap = "round";
+    for (const d of drawList) {
+      const hl = d.sr * 0.28;
+      if (d.part.b) {
+        ctx.strokeStyle = d.part.color;
+        ctx.lineWidth = d.sr * 2;
+        ctx.beginPath();
+        ctx.moveTo(d.ax, d.ay);
+        ctx.lineTo(d.bx, d.by);
+        ctx.stroke();
+        // Soft key-light highlight for volume
+        ctx.strokeStyle = "rgba(255,246,232,0.13)";
+        ctx.lineWidth = d.sr * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(d.ax - hl, d.ay - hl);
+        ctx.lineTo(d.bx - hl, d.by - hl);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = d.part.color;
+        ctx.beginPath();
+        ctx.arc(d.ax, d.ay, d.sr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,246,232,0.12)";
+        ctx.beginPath();
+        ctx.arc(d.ax - hl, d.ay - hl, d.sr * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
+
+  // --- Click hit testing (lifted card first, then wall cards front-to-back) ---
+  let pointerDownPos: { x: number; y: number } | null = null;
+  const onPointerDown = (e: PointerEvent) => {
+    pointerDownPos = { x: e.clientX, y: e.clientY };
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (!pointerDownPos) return;
+    const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+    pointerDownPos = null;
+    if (dist > 7) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    for (let i = hitPolys.length - 1; i >= 0; i--) {
+      const hit = hitPolys[i];
+      if (!pointInPolygon(x, y, hit.poly)) continue;
+      const state = getState();
+      if (hit.kind === "spotlight") {
+        const active = state.projects[state.activeIndex];
+        if (active) state.onStepInside(active);
+      } else {
+        state.onSelectProject(hit.projectIndex);
+      }
+      return;
+    }
+  };
+  canvas.addEventListener("pointerdown", onPointerDown);
+  canvas.addEventListener("pointerup", onPointerUp);
+
+  // --- Render loop ---
+  let rafId = 0;
+  const order: { index: number; depth: number }[] = slots.map((_, index) => ({ index, depth: 0 }));
+
+  const render = (nowMs: number) => {
+    rafId = window.requestAnimationFrame(render);
+    const state = getState();
+    computeTunnelFrame(state, width, height, frame);
+
+    camera.fov = frame.fov;
+    camera.aspect = width / height;
+    camera.position.copy(frame.camPos);
+    camera.lookAt(frame.lookAt);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    focal = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+
+    ring.rotation.y = frame.ringRotationY;
+    ring.updateMatrixWorld(true);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, width, height);
+
+    drawFloor();
+
+    // Wall cards back-to-front
+    for (const entry of order) {
+      tmp.set(0, 0, 0).applyMatrix4(cardNodes[entry.index].matrixWorld);
+      tmp.applyMatrix4(camera.matrixWorldInverse);
+      entry.depth = tmp.z;
+    }
+    order.sort((p, q) => p.depth - q.depth);
+
+    const nextHits: HitPoly[] = [];
+    for (const entry of order) {
+      const slot = slots[entry.index];
+      const alpha = isDetachedSlot(slot, state.activeIndex, frame.liftAlpha)
+        ? 0.14 * frame.wallTint
+        : frame.wallTint;
+      const outline = drawCard(
+        cardNodes[entry.index],
+        images[slot.projectIndex],
+        CARD_W,
+        CARD_H,
+        slot.radius,
+        true,
+        alpha,
+        false
+      );
+      if (outline) nextHits.push({ kind: "wall", projectIndex: slot.projectIndex, poly: outline });
+    }
+
+    // Lifted foreground card
+    if (frame.liftAlpha > 0.01) {
+      spotNode.position.copy(frame.spotPos);
+      spotNode.rotation.y = frame.spotRotY;
+      spotNode.rotation.x = frame.spotRotX;
+      spotNode.scale.setScalar(frame.spotScale);
+      spotNode.updateMatrixWorld(true);
+      const img = images[state.activeIndex] ?? images[0];
+
+      // Drop shadow behind the card
+      camMat.multiplyMatrices(camera.matrixWorldInverse, spotNode.matrixWorld);
+      const corners: number[][] = [
+        [-SPOT_W / 2, SPOT_H / 2],
+        [SPOT_W / 2, SPOT_H / 2],
+        [SPOT_W / 2, -SPOT_H / 2],
+        [-SPOT_W / 2, -SPOT_H / 2],
+      ].map(([x, y]) => {
+        tmp.set(x * 0.97, y * 0.95, 0).applyMatrix4(camMat);
+        return [tmp.x, tmp.y, tmp.z];
+      });
+      ctx.save();
+      ctx.shadowColor = `rgba(0,0,0,${0.7 * frame.liftAlpha})`;
+      ctx.shadowBlur = 48 * dpr;
+      ctx.shadowOffsetY = 18 * dpr;
+      ctx.globalAlpha = frame.liftAlpha;
+      fillCameraPolygon(corners, "rgba(0,0,0,0.9)");
+      ctx.restore();
+
+      const outline = drawCard(spotNode, img, SPOT_W, SPOT_H, 1, false, frame.liftAlpha, true);
+      if (outline && frame.liftAlpha > 0.5) {
+        nextHits.push({ kind: "spotlight", projectIndex: state.activeIndex, poly: outline });
+      }
+    }
+
+    drawAvatar(nowMs / 1000, frame.avatarLookYaw);
+    hitPolys = nextHits;
+  };
+  rafId = window.requestAnimationFrame(render);
+
+  return () => {
+    window.cancelAnimationFrame(rafId);
+    window.removeEventListener("resize", handleResize);
+    resizeObserver?.disconnect();
+    canvas.removeEventListener("pointerdown", onPointerDown);
+    canvas.removeEventListener("pointerup", onPointerUp);
+    textures.forEach((t) => t.dispose());
+    if (canvas.parentNode === container) container.removeChild(canvas);
+  };
+}
