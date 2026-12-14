@@ -60,13 +60,13 @@ function createFloorSpotlightTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 12, size / 2, size / 2, size / 2);
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 8, size / 2, size / 2, size / 2);
     grad.addColorStop(0.0, "#EFEAE0");
-    grad.addColorStop(0.18, "#D8D1C6");
-    grad.addColorStop(0.36, "#9C968C");
-    grad.addColorStop(0.56, "#3C3A36");
-    grad.addColorStop(0.74, "#101012");
-    grad.addColorStop(0.86, "#000000");
+    grad.addColorStop(0.14, "#D6CFC3");
+    grad.addColorStop(0.28, "#8E887E");
+    grad.addColorStop(0.45, "#2D2B28");
+    grad.addColorStop(0.62, "#0A0A0B");
+    grad.addColorStop(0.75, "#000000");
     grad.addColorStop(1.0, "#000000");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);

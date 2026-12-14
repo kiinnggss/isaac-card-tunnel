@@ -28,29 +28,30 @@ export interface Canvas2DTunnelState extends TunnelInput {
 }
 
 const NEAR = 0.3;
-const FLOOR_FADE_RADIUS = 20.5;
-const FLOOR_STOPS: [number, [number, number, number]][] = [
-  [0.0, [0xef, 0xea, 0xe0]],
-  [0.18, [0xd8, 0xd1, 0xc6]],
-  [0.36, [0x9c, 0x96, 0x8c]],
-  [0.56, [0x3c, 0x3a, 0x36]],
-  [0.74, [0x10, 0x10, 0x12]],
-  [0.86, [0x00, 0x00, 0x00]],
-];
+const FLOOR_RADIUS = 13.5;
 
-function floorColor(t: number): string {
-  for (let i = 1; i < FLOOR_STOPS.length; i++) {
-    const [t1, c1] = FLOOR_STOPS[i];
-    if (t <= t1) {
-      const [t0, c0] = FLOOR_STOPS[i - 1];
-      const k = (t - t0) / Math.max(0.0001, t1 - t0);
-      const r = Math.round(c0[0] + (c1[0] - c0[0]) * k);
-      const g = Math.round(c0[1] + (c1[1] - c0[1]) * k);
-      const b = Math.round(c0[2] + (c1[2] - c0[2]) * k);
-      return `rgb(${r},${g},${b})`;
-    }
+/** Smooth radial spotlight texture mapped onto the floor quad (zero concentric banding). */
+function createFloorCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const g = c.getContext("2d");
+  if (g) {
+    g.fillStyle = "#000000";
+    g.fillRect(0, 0, size, size);
+    const grad = g.createRadialGradient(size / 2, size / 2, 6, size / 2, size / 2, size / 2);
+    grad.addColorStop(0.0, "#EFEAE0");
+    grad.addColorStop(0.16, "#D6CFC3");
+    grad.addColorStop(0.34, "#8E887E");
+    grad.addColorStop(0.56, "#2D2B28");
+    grad.addColorStop(0.76, "#0A0A0B");
+    grad.addColorStop(0.92, "#000000");
+    grad.addColorStop(1.0, "#000000");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
   }
-  return "rgb(0,0,0)";
+  return c;
 }
 
 // --- Isaac figure as projected capsules / spheres (avatar-local, faces -Z, feet at y = 0) ---
@@ -61,10 +62,12 @@ interface BodyPart {
   color: string;
   head?: boolean;
   upper?: boolean;
+  /** Subtle directional sheen strength (kept low on dark suit panels so joints stay seamless) */
+  sheen?: number;
 }
 
-const NAVY = "#1c2740";
-const LAPEL = "#151e33";
+const NAVY = "#1a2338";
+const JACKET_TRIM = "#141b2d";
 const SHIRT = "#f1efe9";
 const SKIN = "#5c3624";
 const HAIR = "#171514";
@@ -73,31 +76,32 @@ const DARK = "#121214";
 
 const BODY_PARTS: BodyPart[] = [
   // Legs and white sneakers
-  { a: [-0.125, 0.12, 0], b: [-0.125, 0.86, 0], r: 0.088, color: NAVY },
-  { a: [0.125, 0.12, 0], b: [0.125, 0.86, 0], r: 0.088, color: NAVY },
-  { a: [-0.125, 0.055, 0.04], b: [-0.125, 0.055, -0.2], r: 0.06, color: SHOE },
-  { a: [0.125, 0.055, 0.04], b: [0.125, 0.055, -0.2], r: 0.06, color: SHOE },
-  // Pelvis, jacket torso, broad shoulders
-  { a: [-0.1, 0.96, 0], b: [0.1, 0.96, 0], r: 0.17, color: NAVY, upper: true },
-  { a: [0, 1.08, 0], b: [0, 1.42, 0], r: 0.215, color: NAVY, upper: true },
-  { a: [-0.24, 1.53, 0], b: [0.24, 1.53, 0], r: 0.115, color: NAVY, upper: true },
+  { a: [-0.115, 0.1, 0], b: [-0.115, 0.88, 0], r: 0.086, color: JACKET_TRIM, sheen: 0.04 },
+  { a: [0.115, 0.1, 0], b: [0.115, 0.88, 0], r: 0.086, color: JACKET_TRIM, sheen: 0.04 },
+  { a: [-0.115, 0.055, 0.04], b: [-0.115, 0.055, -0.2], r: 0.058, color: SHOE, sheen: 0.06 },
+  { a: [0.115, 0.055, 0.04], b: [0.115, 0.055, -0.2], r: 0.058, color: SHOE, sheen: 0.06 },
+  // Tailored suit jacket body (continuous silhouette without bright waist seam)
+  { a: [-0.11, 0.9, 0], b: [-0.14, 1.5, 0], r: 0.125, color: NAVY, upper: true, sheen: 0.03 },
+  { a: [0.11, 0.9, 0], b: [0.14, 1.5, 0], r: 0.125, color: NAVY, upper: true, sheen: 0.03 },
+  { a: [0, 0.92, 0], b: [0, 1.5, 0], r: 0.175, color: NAVY, upper: true, sheen: 0.02 },
+  { a: [-0.23, 1.52, 0], b: [0.23, 1.52, 0], r: 0.105, color: NAVY, upper: true, sheen: 0.05 },
   // Shirt V, lapels, and tie on the front (-Z)
-  { a: [0, 1.5, -0.12], b: [0, 1.38, -0.15], r: 0.055, color: SHIRT, upper: true },
-  { a: [-0.07, 1.5, -0.15], b: [-0.03, 1.32, -0.17], r: 0.025, color: LAPEL, upper: true },
-  { a: [0.07, 1.5, -0.15], b: [0.03, 1.32, -0.17], r: 0.025, color: LAPEL, upper: true },
-  { a: [0, 1.46, -0.18], b: [0, 1.25, -0.18], r: 0.022, color: DARK, upper: true },
+  { a: [0, 1.5, -0.12], b: [0, 1.38, -0.15], r: 0.055, color: SHIRT, upper: true, sheen: 0.05 },
+  { a: [-0.07, 1.5, -0.15], b: [-0.03, 1.32, -0.17], r: 0.025, color: JACKET_TRIM, upper: true, sheen: 0.02 },
+  { a: [0.07, 1.5, -0.15], b: [0.03, 1.32, -0.17], r: 0.025, color: JACKET_TRIM, upper: true, sheen: 0.02 },
+  { a: [0, 1.46, -0.18], b: [0, 1.25, -0.18], r: 0.022, color: DARK, upper: true, sheen: 0.02 },
   // Arms and hands
-  { a: [-0.3, 1.5, 0], b: [-0.335, 1.03, -0.01], r: 0.068, color: NAVY, upper: true },
-  { a: [0.3, 1.5, 0], b: [0.335, 1.03, -0.01], r: 0.068, color: NAVY, upper: true },
-  { a: [-0.336, 0.96, -0.015], r: 0.056, color: SKIN, upper: true },
-  { a: [0.336, 0.96, -0.015], r: 0.056, color: SKIN, upper: true },
+  { a: [-0.285, 1.49, 0], b: [-0.315, 1.03, -0.01], r: 0.064, color: NAVY, upper: true, sheen: 0.04 },
+  { a: [0.285, 1.49, 0], b: [0.315, 1.03, -0.01], r: 0.064, color: NAVY, upper: true, sheen: 0.04 },
+  { a: [-0.318, 0.96, -0.015], r: 0.052, color: SKIN, upper: true, sheen: 0.06 },
+  { a: [0.318, 0.96, -0.015], r: 0.052, color: SKIN, upper: true, sheen: 0.06 },
   // Collar, neck, head, cropped hair, sunglasses
-  { a: [0, 1.62, 0], r: 0.1, color: SHIRT, upper: true },
-  { a: [0, 1.64, 0], b: [0, 1.74, 0], r: 0.07, color: SKIN, upper: true, head: true },
-  { a: [0, 1.85, 0], r: 0.152, color: SKIN, upper: true, head: true },
-  { a: [0, 1.885, 0.02], r: 0.142, color: HAIR, upper: true, head: true },
-  { a: [-0.052, 1.86, -0.142], r: 0.028, color: DARK, upper: true, head: true },
-  { a: [0.052, 1.86, -0.142], r: 0.028, color: DARK, upper: true, head: true },
+  { a: [0, 1.62, 0], r: 0.095, color: SHIRT, upper: true, sheen: 0.05 },
+  { a: [0, 1.64, 0], b: [0, 1.74, 0], r: 0.068, color: SKIN, upper: true, head: true, sheen: 0.04 },
+  { a: [0, 1.85, 0], r: 0.148, color: SKIN, upper: true, head: true, sheen: 0.07 },
+  { a: [0, 1.885, 0.02], r: 0.14, color: HAIR, upper: true, head: true, sheen: 0.04 },
+  { a: [-0.052, 1.86, -0.142], r: 0.028, color: DARK, upper: true, head: true, sheen: 0.08 },
+  { a: [0.052, 1.86, -0.142], r: 0.028, color: DARK, upper: true, head: true, sheen: 0.08 },
 ];
 
 interface HitPoly {
@@ -200,8 +204,12 @@ export function mountCanvas2DTunnel(
   const projects = getState().projects;
   const textures = createProjectCardTextures(projects, 1);
   const images = textures.map((t) => t.image as HTMLCanvasElement);
+  const floorCanvas = createFloorCanvas();
 
   const camera = new THREE.PerspectiveCamera(68, 1, NEAR, 120);
+  const floorNode = new THREE.Object3D();
+  floorNode.rotation.x = -Math.PI / 2;
+  floorNode.updateMatrixWorld(true);
   const ring = new THREE.Object3D();
   const slots = buildWallSlots(projects.length);
   const cardNodes = slots.map((slot) => {
@@ -318,13 +326,8 @@ export function mountCanvas2DTunnel(
   };
 
   const drawFloor = () => {
-    const steps = 34;
-    const maxR = FLOOR_FADE_RADIUS * 0.86;
-    for (let k = 0; k < steps; k++) {
-      const r = maxR * (1 - k / steps);
-      const mid = r - maxR / steps / 2;
-      fillCameraPolygon(floorRing(0, 0, r, r, 0, 56), floorColor(Math.max(0, mid) / FLOOR_FADE_RADIUS));
-    }
+    // Draw the smooth radial spotlight canvas as a 10x10 3D plane (zero banding, zero near-plane floor gap)
+    drawCard(floorNode, floorCanvas, FLOOR_RADIUS * 2, FLOOR_RADIUS * 2, 1, false, 1, false, 10);
     // Soft shadow of Isaac falling toward the upper-left (away from the front-right spotlight)
     const shadowAngle = Math.atan2(-0.55, -0.5);
     fillCameraPolygon(floorRing(-0.22, -0.24, 0.78, 0.38, shadowAngle, 24), "rgba(0,0,0,0.18)");
@@ -344,7 +347,8 @@ export function mountCanvas2DTunnel(
     radius: number,
     concave: boolean,
     alpha: number,
-    forceDense: boolean
+    forceDense: boolean,
+    fixedGrid?: number
   ): number[] | null => {
     camMat.multiplyMatrices(camera.matrixWorldInverse, node.matrixWorld);
 
@@ -379,7 +383,10 @@ export function mountCanvas2DTunnel(
     const size = anyBehind ? 9999 : Math.max(maxX - minX, maxY - minY);
     let nx = 1;
     let ny = 1;
-    if (forceDense || size > 620) {
+    if (fixedGrid) {
+      nx = fixedGrid;
+      ny = fixedGrid;
+    } else if (forceDense || size > 620) {
       nx = 8;
       ny = 5;
     } else if (size > 260) {
@@ -508,7 +515,8 @@ export function mountCanvas2DTunnel(
 
     ctx.lineCap = "round";
     for (const d of drawList) {
-      const hl = d.sr * 0.28;
+      const hl = d.sr * 0.24;
+      const sheen = d.part.sheen ?? 0.06;
       if (d.part.b) {
         ctx.strokeStyle = d.part.color;
         ctx.lineWidth = d.sr * 2;
@@ -516,22 +524,25 @@ export function mountCanvas2DTunnel(
         ctx.moveTo(d.ax, d.ay);
         ctx.lineTo(d.bx, d.by);
         ctx.stroke();
-        // Soft key-light highlight for volume
-        ctx.strokeStyle = "rgba(255,246,232,0.13)";
-        ctx.lineWidth = d.sr * 0.9;
-        ctx.beginPath();
-        ctx.moveTo(d.ax - hl, d.ay - hl);
-        ctx.lineTo(d.bx - hl, d.by - hl);
-        ctx.stroke();
+        if (sheen > 0) {
+          ctx.strokeStyle = `rgba(255,246,232,${sheen})`;
+          ctx.lineWidth = d.sr * 0.8;
+          ctx.beginPath();
+          ctx.moveTo(d.ax - hl, d.ay - hl);
+          ctx.lineTo(d.bx - hl, d.by - hl);
+          ctx.stroke();
+        }
       } else {
         ctx.fillStyle = d.part.color;
         ctx.beginPath();
         ctx.arc(d.ax, d.ay, d.sr, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "rgba(255,246,232,0.12)";
-        ctx.beginPath();
-        ctx.arc(d.ax - hl, d.ay - hl, d.sr * 0.55, 0, Math.PI * 2);
-        ctx.fill();
+        if (sheen > 0) {
+          ctx.fillStyle = `rgba(255,246,232,${sheen})`;
+          ctx.beginPath();
+          ctx.arc(d.ax - hl, d.ay - hl, d.sr * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
   };
