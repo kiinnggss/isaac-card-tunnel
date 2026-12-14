@@ -2,6 +2,14 @@ import * as THREE from "three";
 import type { TunnelProject } from "../data/portfolio";
 import { createProjectCardTextures } from "./cardTextures";
 import {
+  FLOW_AVATAR_ASPECT,
+  FLOW_FEET_V,
+  FLOW_PIVOTS,
+  FLOW_VISIBLE_H_FRAC,
+  RELAXED_ARM_RAD,
+  loadFlowAvatarImages,
+} from "./flowAvatar";
+import {
   CARD_H,
   CARD_W,
   SPOT_H,
@@ -205,6 +213,7 @@ export function mountCanvas2DTunnel(
   const textures = createProjectCardTextures(projects, 1);
   const images = textures.map((t) => t.image as HTMLCanvasElement);
   const floorCanvas = createFloorCanvas();
+  const flowAvatar = loadFlowAvatarImages();
 
   const camera = new THREE.PerspectiveCamera(68, 1, NEAR, 120);
   const floorNode = new THREE.Object3D();
@@ -470,6 +479,81 @@ export function mountCanvas2DTunnel(
   };
 
   const drawAvatar = (time: number, lookYaw: number) => {
+    const horizDist = Math.hypot(frame.camPos.x, frame.camPos.z);
+    const elevAngle = Math.atan2(frame.camPos.y - 1.0, Math.max(0.01, horizDist));
+
+    // Use the articulated 4-layer Google Flow rig on eye-level & gallery beats (0, 1, 3);
+    // keep the 3D overhead capsule projection on Beat 2 when the crane looks straight down.
+    if (flowAvatar.ready && elevAngle < 0.72) {
+      const feetCam = new THREE.Vector3(0, 0, 0).applyMatrix4(camera.matrixWorldInverse);
+      const headCam = new THREE.Vector3(0, 1.92, 0).applyMatrix4(camera.matrixWorldInverse);
+      if (feetCam.z < -NEAR && headCam.z < -NEAR) {
+        const footX = projectX(feetCam.x, feetCam.z);
+        const footY = projectY(feetCam.y, feetCam.z);
+        const headY = projectY(headCam.y, headCam.z);
+        const visH = Math.max(12, footY - headY);
+        const drawH = visH / FLOW_VISIBLE_H_FRAC;
+        const drawW = drawH * FLOW_AVATAR_ASPECT;
+        const originX = footX - drawW * 0.5;
+        const originY = footY - drawH * FLOW_FEET_V;
+
+        const breath = Math.sin(time * 1.45);
+        const breathY = breath * drawH * 0.0038;
+        const armSway = Math.sin(time * 1.1) * 0.022 + breath * 0.008;
+        const headTilt = Math.max(-0.12, Math.min(0.12, -lookYaw * 0.14));
+        const headShiftX = Math.max(-drawW * 0.018, Math.min(drawW * 0.018, -lookYaw * drawW * 0.024));
+
+        const drawLayerRotated = (
+          img: HTMLImageElement,
+          pivotU: number,
+          pivotV: number,
+          angle: number,
+          dx = 0,
+          dy = 0
+        ) => {
+          const px = originX + pivotU * drawW;
+          const py = originY + pivotV * drawH + dy;
+          ctx.save();
+          ctx.translate(px + dx, py);
+          ctx.rotate(angle);
+          ctx.drawImage(img, -pivotU * drawW, -pivotV * drawH, drawW, drawH);
+          ctx.restore();
+        };
+
+        // 1. Relaxed swaying arms behind torso seam
+        drawLayerRotated(
+          flowAvatar.armL,
+          FLOW_PIVOTS.leftShoulder.u,
+          FLOW_PIVOTS.leftShoulder.v,
+          -RELAXED_ARM_RAD + armSway,
+          0,
+          breathY
+        );
+        drawLayerRotated(
+          flowAvatar.armR,
+          FLOW_PIVOTS.rightShoulder.u,
+          FLOW_PIVOTS.rightShoulder.v,
+          RELAXED_ARM_RAD - armSway,
+          0,
+          breathY
+        );
+
+        // 2. Tailored suit torso & trousers (subtle breathing lift)
+        ctx.drawImage(flowAvatar.body, originX, originY + breathY * 0.65, drawW, drawH);
+
+        // 3. Head pivoting subtly at the collar toward the active lifted card
+        drawLayerRotated(
+          flowAvatar.head,
+          FLOW_PIVOTS.neck.u,
+          FLOW_PIVOTS.neck.v,
+          headTilt,
+          headShiftX,
+          breathY
+        );
+        return;
+      }
+    }
+
     avatarNode.rotation.y = frame.avatarRotY;
     avatarNode.updateMatrixWorld(true);
     camMat.multiplyMatrices(camera.matrixWorldInverse, avatarNode.matrixWorld);

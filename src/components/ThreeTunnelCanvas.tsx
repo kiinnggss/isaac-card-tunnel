@@ -3,6 +3,13 @@ import * as THREE from "three";
 import type { TunnelProject } from "../data/portfolio";
 import { mountCanvas2DTunnel } from "../lib/canvas2dTunnel";
 import { createProjectCardTextures } from "../lib/cardTextures";
+import {
+  FLOW_AVATAR_ASPECT,
+  FLOW_FEET_V,
+  FLOW_PIVOTS,
+  FLOW_VISIBLE_H_FRAC,
+  RELAXED_ARM_RAD,
+} from "../lib/flowAvatar";
 import { createRiggedIsaacAvatar } from "../lib/isaacRig";
 import {
   CARD_H,
@@ -229,9 +236,94 @@ export function ThreeTunnelCanvas({
     const spotlightMesh = new THREE.Mesh(spotGeo, spotMat);
     spotlightGroup.add(spotlightMesh);
 
-    // --- Rigged 3D Isaac grounded at the center ---
+    // --- Rigged 3D Isaac grounded at the center (used for overhead Beat 2 + fallback while Flow loads) ---
     const isaacAvatar = createRiggedIsaacAvatar();
     scene.add(isaacAvatar.root);
+
+    // --- Articulated 4-layer Google Flow Avatar Rig (Beats 0, 1, and 3) ---
+    const flowH = 1.92 / FLOW_VISIBLE_H_FRAC;
+    const flowW = flowH * FLOW_AVATAR_ASPECT;
+    const flowOriginY = flowH * FLOW_FEET_V;
+    const flowRigRoot = new THREE.Group();
+    flowRigRoot.visible = false;
+    scene.add(flowRigRoot);
+
+    const flowLoader = new THREE.TextureLoader();
+    let flowLoadedCount = 0;
+    const flowTextures: THREE.Texture[] = [];
+    const flowMaterials: THREE.MeshBasicMaterial[] = [];
+    const flowGeometries: THREE.PlaneGeometry[] = [];
+
+    const makeFlowLayer = (
+      url: string,
+      pivotU: number,
+      pivotV: number,
+      zOffset: number
+    ) => {
+      const pivot = new THREE.Group();
+      const px = (pivotU - 0.5) * flowW;
+      const py = flowOriginY - pivotV * flowH;
+      pivot.position.set(px, py, zOffset);
+
+      const tex = flowLoader.load(url, () => {
+        flowLoadedCount += 1;
+      });
+      tex.colorSpace = THREE.SRGBColorSpace;
+      flowTextures.push(tex);
+
+      const geo = new THREE.PlaneGeometry(flowW, flowH);
+      // Shift geometry so the joint pivot sits at local (0, 0, 0)
+      geo.translate(-px, flowOriginY - flowH * 0.5 - py, 0);
+      flowGeometries.push(geo);
+
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.05,
+        depthWrite: true,
+      });
+      flowMaterials.push(mat);
+
+      const mesh = new THREE.Mesh(geo, mat);
+      pivot.add(mesh);
+      flowRigRoot.add(pivot);
+      return pivot;
+    };
+
+    const flowArmLPivot = makeFlowLayer(
+      "./images/isaac-flow-arm-l.webp",
+      FLOW_PIVOTS.leftShoulder.u,
+      FLOW_PIVOTS.leftShoulder.v,
+      -0.012
+    );
+    const flowArmRPivot = makeFlowLayer(
+      "./images/isaac-flow-arm-r.webp",
+      FLOW_PIVOTS.rightShoulder.u,
+      FLOW_PIVOTS.rightShoulder.v,
+      -0.012
+    );
+    const flowBodyPivot = makeFlowLayer("./images/isaac-flow-body.webp", 0.5, 0.5, 0);
+    const flowHeadPivot = makeFlowLayer(
+      "./images/isaac-flow-head.webp",
+      FLOW_PIVOTS.neck.u,
+      FLOW_PIVOTS.neck.v,
+      0.012
+    );
+
+    // Subtle soft ground shadow under the Flow rig
+    const shadowDiscGeo = new THREE.CircleGeometry(0.68, 32);
+    const shadowDiscMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const flowShadowDisc = new THREE.Mesh(shadowDiscGeo, shadowDiscMat);
+    flowShadowDisc.rotation.x = -Math.PI / 2;
+    flowShadowDisc.position.set(-0.18, 0.012, -0.2);
+    flowShadowDisc.scale.set(1.25, 0.65, 1);
+    flowShadowDisc.visible = false;
+    scene.add(flowShadowDisc);
 
     // --- Raycast clicks ---
     const raycaster = new THREE.Raycaster();
@@ -316,8 +408,33 @@ export function ThreeTunnelCanvas({
         mat.color.setScalar(frame.wallTint);
       }
 
-      isaacAvatar.root.rotation.y = frame.avatarRotY;
-      isaacAvatar.update(clock.getElapsedTime(), frame.avatarLookYaw, frame.avatarLookPitch);
+      const elapsed = clock.getElapsedTime();
+      const horizDist = Math.hypot(frame.camPos.x, frame.camPos.z);
+      const elevAngle = Math.atan2(frame.camPos.y - 1.0, Math.max(0.01, horizDist));
+      const useFlowRig = flowLoadedCount >= 4 && elevAngle < 0.72;
+
+      flowRigRoot.visible = useFlowRig;
+      flowShadowDisc.visible = useFlowRig;
+      isaacAvatar.root.visible = !useFlowRig;
+
+      if (useFlowRig) {
+        // Face camera horizontally so the back-view rig stays crisp across Beats 0, 1, and 3
+        flowRigRoot.rotation.y = Math.atan2(frame.camPos.x, frame.camPos.z);
+        const breath = Math.sin(elapsed * 1.45);
+        const breathY = breath * 0.008;
+        const armSway = Math.sin(elapsed * 1.1) * 0.022 + breath * 0.008;
+        // Three.js Z rotation is CCW positive (+Y up): left arm rotates +RELAXED_ARM_RAD (inward)
+        flowArmLPivot.rotation.z = RELAXED_ARM_RAD - armSway;
+        flowArmRPivot.rotation.z = -RELAXED_ARM_RAD + armSway;
+        flowArmLPivot.position.y = flowOriginY - FLOW_PIVOTS.leftShoulder.v * flowH + breathY;
+        flowArmRPivot.position.y = flowOriginY - FLOW_PIVOTS.rightShoulder.v * flowH + breathY;
+        flowBodyPivot.position.y = flowOriginY - 0.5 * flowH + breathY * 0.65;
+        flowHeadPivot.position.y = flowOriginY - FLOW_PIVOTS.neck.v * flowH + breathY;
+        flowHeadPivot.rotation.z = Math.max(-0.12, Math.min(0.12, frame.avatarLookYaw * 0.14));
+      } else {
+        isaacAvatar.root.rotation.y = frame.avatarRotY;
+        isaacAvatar.update(elapsed, frame.avatarLookYaw, frame.avatarLookPitch);
+      }
       cardBounceLight.intensity = frame.bounceIntensity;
 
       renderer.render(scene, camera);
@@ -332,6 +449,11 @@ export function ThreeTunnelCanvas({
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
+      flowTextures.forEach((t) => t.dispose());
+      flowMaterials.forEach((m) => m.dispose());
+      flowGeometries.forEach((g) => g.dispose());
+      shadowDiscGeo.dispose();
+      shadowDiscMat.dispose();
       wallMeshes.forEach((m) => (m.material as THREE.Material).dispose());
       rowGeometries.forEach((g) => g.dispose());
       floorTex.dispose();
