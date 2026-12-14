@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { TunnelProject } from "../data/portfolio";
 import { mountCanvas2DTunnel } from "../lib/canvas2dTunnel";
 import { createProjectCardTextures } from "../lib/cardTextures";
-import { createGlbIsaacAvatar } from "../lib/glbIsaacAvatar";
-import { createRiggedIsaacAvatar } from "../lib/isaacRig";
+import {
+  VIDEO_AVATAR_ASPECT,
+  VIDEO_FEET_V,
+  VIDEO_VISIBLE_H_FRAC,
+  createContactShadowTexture,
+  createVideoIsaacSource,
+} from "../lib/videoIsaacAvatar";
 import {
   CARD_H,
   CARD_W,
@@ -154,15 +158,9 @@ export function ThreeTunnelCanvas({
     };
     renderer.domElement.addEventListener("webglcontextlost", onContextLost, false);
 
-    // --- Pure #000000 void + subtle PBR environment reflections (for sunglasses, watch, suit sheen) ---
+    // --- Pure #000000 void ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x000000);
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(68, initW / initH, 0.1, 120);
 
@@ -239,17 +237,54 @@ export function ThreeTunnelCanvas({
     const spotlightMesh = new THREE.Mesh(spotGeo, spotMat);
     spotlightGroup.add(spotlightMesh);
 
-    // --- Rigged 3D .glb Isaac Avatar (used consistently across ALL beats 0, 1, 2, 3) ---
+    // --- Seamless Looping Transparent Video Sprite of Isaac (consistent across ALL 4 beats) ---
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const glbAvatar = createGlbIsaacAvatar("./models/isaac-rigged.glb", prefersReducedMotion);
-    glbAvatar.root.visible = false;
-    scene.add(glbAvatar.root);
+    const videoSource = createVideoIsaacSource(prefersReducedMotion);
 
-    // Procedural fallback kept visible ONLY during the brief initial .glb fetch
-    const fallbackAvatar = createRiggedIsaacAvatar();
-    scene.add(fallbackAvatar.root);
+    const videoH = 1.92 / VIDEO_VISIBLE_H_FRAC;
+    const videoW = videoH * VIDEO_AVATAR_ASPECT;
+    const videoOriginY = videoH * VIDEO_FEET_V;
+
+    const avatarGroup = new THREE.Group();
+    scene.add(avatarGroup);
+
+    const posterTex = new THREE.Texture(videoSource.poster);
+    posterTex.colorSpace = THREE.SRGBColorSpace;
+    const videoTex = new THREE.VideoTexture(videoSource.video);
+    videoTex.colorSpace = THREE.SRGBColorSpace;
+    videoTex.minFilter = THREE.LinearFilter;
+    videoTex.magFilter = THREE.LinearFilter;
+
+    const avatarGeo = new THREE.PlaneGeometry(videoW, videoH);
+    const avatarMat = new THREE.MeshBasicMaterial({
+      map: posterTex,
+      transparent: true,
+      alphaTest: 0.01,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const avatarPlane = new THREE.Mesh(avatarGeo, avatarMat);
+    avatarPlane.position.set(0, videoOriginY - videoH * 0.5, 0);
+    avatarPlane.renderOrder = 10;
+    avatarPlane.visible = false;
+    avatarGroup.add(avatarPlane);
+
+    // Soft double-sneaker contact shadow + directional cast shadow on the floor
+    const contactTex = createContactShadowTexture();
+    const contactGeo = new THREE.PlaneGeometry(1.18, 1.18);
+    const contactMat = new THREE.MeshBasicMaterial({
+      map: contactTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.92,
+    });
+    const contactMesh = new THREE.Mesh(contactGeo, contactMat);
+    contactMesh.rotation.x = -Math.PI / 2;
+    contactMesh.position.set(-0.04, 0.006, -0.02);
+    contactMesh.renderOrder = 5;
+    scene.add(contactMesh);
 
     // --- Raycast clicks ---
     const raycaster = new THREE.Raycaster();
@@ -292,18 +327,13 @@ export function ThreeTunnelCanvas({
 
     // --- Render loop ---
     let rafId = 0;
-    const clock = new THREE.Clock();
     const frame = createTunnelFrame();
     let lastActiveTexIndex = -1;
-    let lastActiveIndexForGlance = stateRef.current.activeIndex;
-    let wasGlbReady = false;
-    let frameCount = 0;
+    let usingVideoTex = false;
+    let posterUploaded = false;
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
-      frameCount += 1;
-      const dt = Math.min(0.05, clock.getDelta());
-      const elapsed = clock.elapsedTime;
 
       const state = stateRef.current;
       const w = Math.max(1, container.clientWidth || window.innerWidth);
@@ -337,40 +367,23 @@ export function ThreeTunnelCanvas({
         mat.color.setScalar(frame.wallTint);
       }
 
-      const glbReady = glbAvatar.isReady();
-      if (glbReady && !wasGlbReady) {
-        wasGlbReady = true;
-        renderer.shadowMap.needsUpdate = true;
-      }
-      if (frameCount <= 2 || frameCount % 3 === 0) {
-        renderer.shadowMap.needsUpdate = true;
+      // Bind live looping VP9 video texture once decoded, using crisp poster for instant frame-0 render
+      if (!usingVideoTex && videoSource.isVideoReady()) {
+        avatarMat.map = videoTex;
+        avatarMat.needsUpdate = true;
+        usingVideoTex = true;
+        avatarPlane.visible = true;
+      } else if (!usingVideoTex && !posterUploaded && videoSource.isPosterReady()) {
+        posterTex.needsUpdate = true;
+        posterUploaded = true;
+        avatarPlane.visible = true;
       }
 
-      glbAvatar.root.visible = glbReady;
-      fallbackAvatar.root.visible = !glbReady;
+      // Face camera horizontally while sneakers stay 100% locked to y=0
+      avatarGroup.rotation.y = Math.atan2(frame.camPos.x, frame.camPos.z);
+      const warmTint = frame.liftAlpha * 0.055;
+      avatarMat.color.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
 
-      // Grounded 3/4 gallery stance (never slides feet, never billboards backwards):
-      // Desktop: -119 deg from +Z gives front-3/4 on Beats 0-1, crisp overhead on Beat 2,
-      // and open 3/4 profile genuinely addressing the lifted card at (-1.98, 2.52, -3.45) on Beat 3.
-      // Narrow mobile: -152 deg addresses the centered lifted card at (0, 2.52, -2.2).
-      const stanceYaw = frame.isNarrow ? -2.65 : -2.08;
-      const cardDelta = state.activeIndex - lastActiveIndexForGlance;
-      lastActiveIndexForGlance = state.activeIndex;
-
-      if (glbReady) {
-        glbAvatar.root.rotation.y = stanceYaw;
-        glbAvatar.update(
-          dt,
-          frame.spotPos,
-          state.pointer.x,
-          state.pointer.y,
-          frame.floorWeight,
-          cardDelta
-        );
-      } else {
-        fallbackAvatar.root.rotation.y = stanceYaw + Math.PI;
-        fallbackAvatar.update(elapsed, frame.avatarLookYaw, frame.avatarLookPitch);
-      }
       cardBounceLight.position.set(
         frame.spotPos.x * 0.72,
         Math.max(1.8, frame.spotPos.y * 0.9),
@@ -390,8 +403,14 @@ export function ThreeTunnelCanvas({
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
-      glbAvatar.dispose();
-      envTarget.dispose();
+      videoSource.dispose();
+      videoTex.dispose();
+      posterTex.dispose();
+      avatarGeo.dispose();
+      avatarMat.dispose();
+      contactGeo.dispose();
+      contactMat.dispose();
+      contactTex.dispose();
       wallMeshes.forEach((m) => (m.material as THREE.Material).dispose());
       rowGeometries.forEach((g) => g.dispose());
       floorTex.dispose();

@@ -1,7 +1,12 @@
 import * as THREE from "three";
 import type { TunnelProject } from "../data/portfolio";
 import { createProjectCardTextures } from "./cardTextures";
-import { createGlbIsaacAvatar } from "./glbIsaacAvatar";
+import {
+  VIDEO_AVATAR_ASPECT,
+  VIDEO_FEET_V,
+  VIDEO_VISIBLE_H_FRAC,
+  createVideoIsaacSource,
+} from "./videoIsaacAvatar";
 import {
   CARD_H,
   CARD_W,
@@ -209,7 +214,7 @@ export function mountCanvas2DTunnel(
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const glbAvatar = createGlbIsaacAvatar("./models/isaac-rigged.glb", prefersReducedMotion);
+  const videoSource = createVideoIsaacSource(prefersReducedMotion);
 
   const camera = new THREE.PerspectiveCamera(68, 1, NEAR, 120);
   const floorNode = new THREE.Object3D();
@@ -333,11 +338,11 @@ export function mountCanvas2DTunnel(
   const drawFloor = () => {
     // Draw the smooth radial spotlight canvas as a 10x10 3D plane (zero banding, zero near-plane floor gap)
     drawCard(floorNode, floorCanvas, FLOOR_RADIUS * 2, FLOOR_RADIUS * 2, 1, false, 1, false, 10);
-    // Soft shadow of Isaac falling toward the upper-left (away from the front-right spotlight)
+    // Subtle soft cast shadow falling toward the upper-left (away from the front-right spotlight)
     const shadowAngle = Math.atan2(-0.55, -0.5);
-    fillCameraPolygon(floorRing(-0.22, -0.24, 0.78, 0.38, shadowAngle, 24), "rgba(0,0,0,0.18)");
-    fillCameraPolygon(floorRing(-0.18, -0.2, 0.6, 0.3, shadowAngle, 24), "rgba(0,0,0,0.22)");
-    fillCameraPolygon(floorRing(-0.12, -0.14, 0.4, 0.22, shadowAngle, 20), "rgba(0,0,0,0.3)");
+    fillCameraPolygon(floorRing(-0.2, -0.22, 0.72, 0.34, shadowAngle, 28), "rgba(0,0,0,0.08)");
+    fillCameraPolygon(floorRing(-0.14, -0.16, 0.52, 0.25, shadowAngle, 24), "rgba(0,0,0,0.11)");
+    fillCameraPolygon(floorRing(-0.08, -0.09, 0.34, 0.17, shadowAngle, 20), "rgba(0,0,0,0.15)");
   };
 
   /**
@@ -474,37 +479,44 @@ export function mountCanvas2DTunnel(
     return outline;
   };
 
-  let lastNowMs = 0;
-  let lastActiveIndexForGlance = getState().activeIndex;
+  const feetWorld = new THREE.Vector3(0, 0, 0);
+  const headWorld = new THREE.Vector3(0, 1.92, 0);
+  const feetCam = new THREE.Vector3();
+  const headCam = new THREE.Vector3();
 
   const drawAvatar = (nowMs: number, lookYaw: number) => {
-    const dt = lastNowMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastNowMs) / 1000)) : 0.016;
-    lastNowMs = nowMs;
-    const state = getState();
-    const cardDelta = state.activeIndex - lastActiveIndexForGlance;
-    lastActiveIndexForGlance = state.activeIndex;
+    const drawable = videoSource.getDrawable();
+    if (drawable) {
+      feetCam.copy(feetWorld).applyMatrix4(camera.matrixWorldInverse);
+      headCam.copy(headWorld).applyMatrix4(camera.matrixWorldInverse);
+      if (feetCam.z < -NEAR && headCam.z < -NEAR) {
+        const footX = projectX(feetCam.x, feetCam.z);
+        const footY = projectY(feetCam.y, feetCam.z);
+        const headY = projectY(headCam.y, headCam.z);
+        const visH = Math.max(14, footY - headY);
+        const drawH = visH / VIDEO_VISIBLE_H_FRAC;
+        const drawW = drawH * VIDEO_AVATAR_ASPECT;
+        const originX = footX - drawW * 0.5;
+        const originY = footY - drawH * VIDEO_FEET_V;
 
-    // Render the exact same rigged 3D .glb across ALL beats (0, 1, 2, 3) on CPU!
-    if (glbAvatar.isReady()) {
-      const stanceYaw = frame.isNarrow ? -2.65 : -2.08;
-      glbAvatar.root.rotation.y = stanceYaw;
-      glbAvatar.update(
-        dt,
-        frame.spotPos,
-        state.pointer.x,
-        state.pointer.y,
-        frame.floorWeight,
-        cardDelta
-      );
-      glbAvatar.renderToCanvas2D(
-        ctx,
-        camera,
-        projectX,
-        projectY,
-        NEAR,
-        frame.bounceIntensity
-      );
-      return;
+        // Soft contact shadow directly under Isaac's planted white sneakers
+        ctx.save();
+        ctx.translate(footX, footY - visH * 0.008);
+        ctx.scale(drawW * 0.34, Math.max(4, drawW * 0.085));
+        const ao = ctx.createRadialGradient(0, 0, 0.08, 0, 0, 1.0);
+        ao.addColorStop(0.0, "rgba(0,0,0,0.48)");
+        ao.addColorStop(0.55, "rgba(0,0,0,0.22)");
+        ao.addColorStop(1.0, "rgba(0,0,0,0.0)");
+        ctx.fillStyle = ao;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.globalAlpha = 1;
+        ctx.drawImage(drawable, originX, originY, drawW, drawH);
+        return;
+      }
     }
 
     const time = nowMs / 1000;
@@ -714,7 +726,7 @@ export function mountCanvas2DTunnel(
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointerup", onPointerUp);
     textures.forEach((t) => t.dispose());
-    glbAvatar.dispose();
+    videoSource.dispose();
     if (canvas.parentNode === container) container.removeChild(canvas);
   };
 }

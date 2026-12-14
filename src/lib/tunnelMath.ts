@@ -32,8 +32,8 @@ export const DESKTOP_KEYFRAMES: readonly CameraKeyframe[] = [
   { u: 0.0, pos: [-15.5, 4.8, 7.6], look: [-3.8, 4.4, -16.5], fov: 72 },
   // Beat 1 (01 / 03): gliding forward toward the center as the band widens and the floor pool grows
   { u: 0.35, pos: [-12.0, 4.5, 8.8], look: [1.8, 3.6, -13.0], fov: 66 },
-  // Beat 2 (03 / 03): high crane over the floor, ring arcing across the top, Isaac centered below
-  { u: 0.78, pos: [3.2, 13.5, 6.0], look: [-2.2, 0.2, -2.8], fov: 58 },
+  // Beat 2 (03 / 03): sweeping mid-high gallery crane, ring arcing overhead, Isaac centered cleanly below
+  { u: 0.78, pos: [2.8, 5.2, 8.8], look: [-1.4, 1.4, -3.2], fov: 58 },
   // Beat 3 (floor 01 / 09 .. 09 / 09): eye level behind and right of Isaac facing the lifted card (full figure + sneakers in frame)
   { u: 1.0, pos: [-0.25, 1.54, 4.15], look: [-1.02, 1.62, -5.0], fov: 52 },
 ];
@@ -41,8 +41,8 @@ export const DESKTOP_KEYFRAMES: readonly CameraKeyframe[] = [
 export const MOBILE_KEYFRAMES: readonly CameraKeyframe[] = [
   { u: 0.0, pos: [-14.8, 5.0, 8.0], look: [-3.6, 4.4, -16.0], fov: 76 },
   { u: 0.35, pos: [-11.5, 4.6, 9.0], look: [1.5, 3.6, -12.8], fov: 70 },
-  { u: 0.78, pos: [2.8, 13.8, 6.2], look: [-1.4, 0.2, -2.4], fov: 64 },
-  { u: 1.0, pos: [0.0, 1.72, 4.35], look: [0.0, 2.18, -4.5], fov: 58 },
+  { u: 0.78, pos: [2.4, 5.5, 9.2], look: [-1.0, 1.4, -2.8], fov: 64 },
+  { u: 1.0, pos: [0.0, 1.66, 4.85], look: [0.0, 1.85, -4.5], fov: 58 },
 ];
 
 export function smoothstep(t: number): number {
