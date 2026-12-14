@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { TunnelProject } from "../data/portfolio";
 import { mountCanvas2DTunnel } from "../lib/canvas2dTunnel";
 import { createProjectCardTextures } from "../lib/cardTextures";
-import {
-  FLOW_AVATAR_ASPECT,
-  FLOW_FEET_V,
-  FLOW_PIVOTS,
-  FLOW_VISIBLE_H_FRAC,
-  RELAXED_ARM_RAD,
-} from "../lib/flowAvatar";
+import { createGlbIsaacAvatar } from "../lib/glbIsaacAvatar";
 import { createRiggedIsaacAvatar } from "../lib/isaacRig";
 import {
   CARD_H,
@@ -159,18 +154,24 @@ export function ThreeTunnelCanvas({
     };
     renderer.domElement.addEventListener("webglcontextlost", onContextLost, false);
 
-    // --- Pure #000000 void ---
+    // --- Pure #000000 void + subtle PBR environment reflections (for sunglasses, watch, suit sheen) ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x000000);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envTarget.texture;
+    roomEnv.dispose();
+    pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(68, initW / initH, 0.1, 120);
 
     // --- Gallery lighting ---
-    scene.add(new THREE.AmbientLight(0xf6f2ea, 0.72));
-    scene.add(new THREE.HemisphereLight(0xfffaf0, 0x111114, 0.42));
+    scene.add(new THREE.AmbientLight(0xf6f2ea, 0.58));
+    scene.add(new THREE.HemisphereLight(0xfffaf0, 0x111114, 0.48));
 
     // Overhead spotlight front-right so Isaac casts a soft shadow toward the upper-left
-    const overheadSpot = new THREE.SpotLight(0xfff6e8, 120, 44, Math.PI * 0.36, 0.72, 1.25);
+    const overheadSpot = new THREE.SpotLight(0xfff6e8, 125, 44, Math.PI * 0.36, 0.72, 1.25);
     overheadSpot.position.set(4.2, 15.5, 4.6);
     overheadSpot.target.position.set(0, 0, 0);
     overheadSpot.castShadow = true;
@@ -178,16 +179,18 @@ export function ThreeTunnelCanvas({
     overheadSpot.shadow.camera.near = 2;
     overheadSpot.shadow.camera.far = 32;
     overheadSpot.shadow.bias = -0.0005;
-    overheadSpot.shadow.radius = 5;
+    overheadSpot.shadow.radius = 4;
     scene.add(overheadSpot);
     scene.add(overheadSpot.target);
 
-    const cardBounceLight = new THREE.PointLight(0xffe8c8, 4.2, 10, 1.5);
-    cardBounceLight.position.set(-1.6, 2.5, -2.2);
+    // Warm fill bouncing off the lifted foreground card onto Isaac's face and navy suit
+    const cardBounceLight = new THREE.PointLight(0xffe8c8, 4.5, 10, 1.4);
+    cardBounceLight.position.set(-1.6, 2.4, -2.1);
     scene.add(cardBounceLight);
 
-    const rimLight = new THREE.DirectionalLight(0xdce4f4, 0.78);
-    rimLight.position.set(2.5, 4.2, 5.2);
+    // Cool gallery rim light separating Isaac's shoulders and hair from the dark amphitheater void
+    const rimLight = new THREE.DirectionalLight(0xdce4f4, 0.92);
+    rimLight.position.set(2.8, 4.2, 5.2);
     scene.add(rimLight);
 
     // --- Matte circular floor fading to #000000 ---
@@ -236,94 +239,17 @@ export function ThreeTunnelCanvas({
     const spotlightMesh = new THREE.Mesh(spotGeo, spotMat);
     spotlightGroup.add(spotlightMesh);
 
-    // --- Rigged 3D Isaac grounded at the center (used for overhead Beat 2 + fallback while Flow loads) ---
-    const isaacAvatar = createRiggedIsaacAvatar();
-    scene.add(isaacAvatar.root);
+    // --- Rigged 3D .glb Isaac Avatar (used consistently across ALL beats 0, 1, 2, 3) ---
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const glbAvatar = createGlbIsaacAvatar("./models/isaac-rigged.glb", prefersReducedMotion);
+    glbAvatar.root.visible = false;
+    scene.add(glbAvatar.root);
 
-    // --- Articulated 4-layer Google Flow Avatar Rig (Beats 0, 1, and 3) ---
-    const flowH = 1.92 / FLOW_VISIBLE_H_FRAC;
-    const flowW = flowH * FLOW_AVATAR_ASPECT;
-    const flowOriginY = flowH * FLOW_FEET_V;
-    const flowRigRoot = new THREE.Group();
-    flowRigRoot.visible = false;
-    scene.add(flowRigRoot);
-
-    const flowLoader = new THREE.TextureLoader();
-    let flowLoadedCount = 0;
-    const flowTextures: THREE.Texture[] = [];
-    const flowMaterials: THREE.MeshBasicMaterial[] = [];
-    const flowGeometries: THREE.PlaneGeometry[] = [];
-
-    const makeFlowLayer = (
-      url: string,
-      pivotU: number,
-      pivotV: number,
-      zOffset: number
-    ) => {
-      const pivot = new THREE.Group();
-      const px = (pivotU - 0.5) * flowW;
-      const py = flowOriginY - pivotV * flowH;
-      pivot.position.set(px, py, zOffset);
-
-      const tex = flowLoader.load(url, () => {
-        flowLoadedCount += 1;
-      });
-      tex.colorSpace = THREE.SRGBColorSpace;
-      flowTextures.push(tex);
-
-      const geo = new THREE.PlaneGeometry(flowW, flowH);
-      // Shift geometry so the joint pivot sits at local (0, 0, 0)
-      geo.translate(-px, flowOriginY - flowH * 0.5 - py, 0);
-      flowGeometries.push(geo);
-
-      const mat = new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        alphaTest: 0.05,
-        depthWrite: true,
-      });
-      flowMaterials.push(mat);
-
-      const mesh = new THREE.Mesh(geo, mat);
-      pivot.add(mesh);
-      flowRigRoot.add(pivot);
-      return pivot;
-    };
-
-    const flowArmLPivot = makeFlowLayer(
-      "./images/isaac-flow-arm-l.webp",
-      FLOW_PIVOTS.leftShoulder.u,
-      FLOW_PIVOTS.leftShoulder.v,
-      -0.012
-    );
-    const flowArmRPivot = makeFlowLayer(
-      "./images/isaac-flow-arm-r.webp",
-      FLOW_PIVOTS.rightShoulder.u,
-      FLOW_PIVOTS.rightShoulder.v,
-      -0.012
-    );
-    const flowBodyPivot = makeFlowLayer("./images/isaac-flow-body.webp", 0.5, 0.5, 0);
-    const flowHeadPivot = makeFlowLayer(
-      "./images/isaac-flow-head.webp",
-      FLOW_PIVOTS.neck.u,
-      FLOW_PIVOTS.neck.v,
-      0.012
-    );
-
-    // Subtle soft ground shadow under the Flow rig
-    const shadowDiscGeo = new THREE.CircleGeometry(0.68, 32);
-    const shadowDiscMat = new THREE.MeshBasicMaterial({
-      color: 0x000000,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-    });
-    const flowShadowDisc = new THREE.Mesh(shadowDiscGeo, shadowDiscMat);
-    flowShadowDisc.rotation.x = -Math.PI / 2;
-    flowShadowDisc.position.set(-0.18, 0.012, -0.2);
-    flowShadowDisc.scale.set(1.25, 0.65, 1);
-    flowShadowDisc.visible = false;
-    scene.add(flowShadowDisc);
+    // Procedural fallback kept visible ONLY during the brief initial .glb fetch
+    const fallbackAvatar = createRiggedIsaacAvatar();
+    scene.add(fallbackAvatar.root);
 
     // --- Raycast clicks ---
     const raycaster = new THREE.Raycaster();
@@ -369,12 +295,15 @@ export function ThreeTunnelCanvas({
     const clock = new THREE.Clock();
     const frame = createTunnelFrame();
     let lastActiveTexIndex = -1;
+    let lastActiveIndexForGlance = stateRef.current.activeIndex;
+    let wasGlbReady = false;
     let frameCount = 0;
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
       frameCount += 1;
-      if (frameCount <= 2 || frameCount % 10 === 0) renderer.shadowMap.needsUpdate = true;
+      const dt = Math.min(0.05, clock.getDelta());
+      const elapsed = clock.elapsedTime;
 
       const state = stateRef.current;
       const w = Math.max(1, container.clientWidth || window.innerWidth);
@@ -408,35 +337,45 @@ export function ThreeTunnelCanvas({
         mat.color.setScalar(frame.wallTint);
       }
 
-      const elapsed = clock.getElapsedTime();
-      const horizDist = Math.hypot(frame.camPos.x, frame.camPos.z);
-      const elevAngle = Math.atan2(frame.camPos.y - 1.0, Math.max(0.01, horizDist));
-      const useFlowRig = flowLoadedCount >= 4 && elevAngle < 0.72;
-
-      flowRigRoot.visible = useFlowRig;
-      flowShadowDisc.visible = useFlowRig;
-      isaacAvatar.root.visible = !useFlowRig;
-
-      if (useFlowRig) {
-        // Face camera horizontally so the back-view rig stays crisp across Beats 0, 1, and 3
-        flowRigRoot.rotation.y = Math.atan2(frame.camPos.x, frame.camPos.z);
-        const breath = Math.sin(elapsed * 1.45);
-        const breathY = breath * 0.008;
-        const armSway = Math.sin(elapsed * 1.1) * 0.022 + breath * 0.008;
-        const observeScan = Math.sin(elapsed * 0.65) * 0.045 * frame.floorWeight;
-        const cardGlance = 0.055 * frame.liftAlpha;
-        // Three.js Z rotation is CCW positive (+Y up): left arm rotates +RELAXED_ARM_RAD (inward)
-        flowArmLPivot.rotation.z = RELAXED_ARM_RAD - armSway;
-        flowArmRPivot.rotation.z = -RELAXED_ARM_RAD + armSway;
-        flowArmLPivot.position.y = flowOriginY - FLOW_PIVOTS.leftShoulder.v * flowH + breathY;
-        flowArmRPivot.position.y = flowOriginY - FLOW_PIVOTS.rightShoulder.v * flowH + breathY;
-        flowBodyPivot.position.y = flowOriginY - 0.5 * flowH + breathY * 0.65;
-        flowHeadPivot.position.y = flowOriginY - FLOW_PIVOTS.neck.v * flowH + breathY;
-        flowHeadPivot.rotation.z = Math.max(-0.14, Math.min(0.14, cardGlance + observeScan + frame.avatarLookYaw * 0.14));
-      } else {
-        isaacAvatar.root.rotation.y = frame.avatarRotY;
-        isaacAvatar.update(elapsed, frame.avatarLookYaw, frame.avatarLookPitch);
+      const glbReady = glbAvatar.isReady();
+      if (glbReady && !wasGlbReady) {
+        wasGlbReady = true;
+        renderer.shadowMap.needsUpdate = true;
       }
+      if (frameCount <= 2 || frameCount % 3 === 0) {
+        renderer.shadowMap.needsUpdate = true;
+      }
+
+      glbAvatar.root.visible = glbReady;
+      fallbackAvatar.root.visible = !glbReady;
+
+      // Grounded 3/4 gallery stance (never slides feet, never billboards backwards):
+      // Desktop: -119 deg from +Z gives front-3/4 on Beats 0-1, crisp overhead on Beat 2,
+      // and open 3/4 profile genuinely addressing the lifted card at (-1.98, 2.52, -3.45) on Beat 3.
+      // Narrow mobile: -152 deg addresses the centered lifted card at (0, 2.52, -2.2).
+      const stanceYaw = frame.isNarrow ? -2.65 : -2.08;
+      const cardDelta = state.activeIndex - lastActiveIndexForGlance;
+      lastActiveIndexForGlance = state.activeIndex;
+
+      if (glbReady) {
+        glbAvatar.root.rotation.y = stanceYaw;
+        glbAvatar.update(
+          dt,
+          frame.spotPos,
+          state.pointer.x,
+          state.pointer.y,
+          frame.floorWeight,
+          cardDelta
+        );
+      } else {
+        fallbackAvatar.root.rotation.y = stanceYaw + Math.PI;
+        fallbackAvatar.update(elapsed, frame.avatarLookYaw, frame.avatarLookPitch);
+      }
+      cardBounceLight.position.set(
+        frame.spotPos.x * 0.72,
+        Math.max(1.8, frame.spotPos.y * 0.9),
+        frame.spotPos.z * 0.62
+      );
       cardBounceLight.intensity = frame.bounceIntensity;
 
       renderer.render(scene, camera);
@@ -451,11 +390,8 @@ export function ThreeTunnelCanvas({
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
-      flowTextures.forEach((t) => t.dispose());
-      flowMaterials.forEach((m) => m.dispose());
-      flowGeometries.forEach((g) => g.dispose());
-      shadowDiscGeo.dispose();
-      shadowDiscMat.dispose();
+      glbAvatar.dispose();
+      envTarget.dispose();
       wallMeshes.forEach((m) => (m.material as THREE.Material).dispose());
       rowGeometries.forEach((g) => g.dispose());
       floorTex.dispose();

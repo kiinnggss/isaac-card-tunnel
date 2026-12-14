@@ -498,15 +498,16 @@ export function mountCanvas2DTunnel(
         const originY = footY - drawH * FLOW_FEET_V;
 
         const breath = Math.sin(time * 1.45);
-        const breathY = breath * drawH * 0.0038;
-        const armSway = Math.sin(time * 1.1) * 0.022 + breath * 0.008;
-        // Observe the lifted card on the left while facing the visitor, glancing across as cards switch
-        const observeScan = Math.sin(time * 0.65) * 0.045 * frame.floorWeight;
-        const cardGlance = -0.055 * frame.liftAlpha;
-        const headTilt = Math.max(-0.14, Math.min(0.14, cardGlance + observeScan - lookYaw * 0.14));
+        const breathY = breath * drawH * 0.0028;
+        const armSwayL = Math.sin(time * 1.05) * 0.018 + breath * 0.006;
+        const armSwayR = Math.sin(time * 1.05 + 1.9) * 0.016 - breath * 0.005;
+        // Observe the lifted card on the left while keeping subtle organic head motion
+        const observeScan = Math.sin(time * 0.65) * 0.032 * frame.floorWeight;
+        const cardGlance = -0.04 * frame.liftAlpha;
+        const headTilt = Math.max(-0.09, Math.min(0.09, cardGlance + observeScan - lookYaw * 0.09));
         const headShiftX = Math.max(
-          -drawW * 0.022,
-          Math.min(drawW * 0.022, (cardGlance + observeScan - lookYaw * 0.2) * drawW * 0.12)
+          -drawW * 0.018,
+          Math.min(drawW * 0.018, (cardGlance + observeScan - lookYaw * 0.16) * drawW * 0.11)
         );
 
         const drawLayerRotated = (
@@ -526,12 +527,12 @@ export function mountCanvas2DTunnel(
           ctx.restore();
         };
 
-        // 1. Relaxed swaying arms behind torso seam
+        // 1. Asymmetric relaxed arms behind torso seam
         drawLayerRotated(
           flowAvatar.armL,
           FLOW_PIVOTS.leftShoulder.u,
           FLOW_PIVOTS.leftShoulder.v,
-          -RELAXED_ARM_RAD + armSway,
+          -RELAXED_ARM_RAD + armSwayL,
           0,
           breathY
         );
@@ -539,13 +540,13 @@ export function mountCanvas2DTunnel(
           flowAvatar.armR,
           FLOW_PIVOTS.rightShoulder.u,
           FLOW_PIVOTS.rightShoulder.v,
-          RELAXED_ARM_RAD - armSway,
+          RELAXED_ARM_RAD - armSwayR,
           0,
           breathY
         );
 
-        // 2. Tailored suit torso & trousers (subtle breathing lift)
-        ctx.drawImage(flowAvatar.body, originX, originY + breathY * 0.65, drawW, drawH);
+        // 2. Tailored suit torso & trousers anchored strictly at y=0 (sneakers stay planted!)
+        ctx.drawImage(flowAvatar.body, originX, originY, drawW, drawH);
 
         // 3. Head pivoting subtly at the collar toward the active lifted card
         drawLayerRotated(
