@@ -1,14 +1,7 @@
 import * as THREE from "three";
 import type { TunnelProject } from "../data/portfolio";
 import { createProjectCardTextures } from "./cardTextures";
-import {
-  FLOW_AVATAR_ASPECT,
-  FLOW_FEET_V,
-  FLOW_PIVOTS,
-  FLOW_VISIBLE_H_FRAC,
-  RELAXED_ARM_RAD,
-  loadFlowAvatarImages,
-} from "./flowAvatar";
+import { createGlbIsaacAvatar } from "./glbIsaacAvatar";
 import {
   CARD_H,
   CARD_W,
@@ -154,7 +147,7 @@ function drawTexturedTriangle(
     const dx = x - cx;
     const dy = y - cy;
     const d = Math.hypot(dx, dy) || 1;
-    return [x + (dx / d) * 0.7, y + (dy / d) * 0.7];
+    return [x + (dx / d) * 1.15, y + (dy / d) * 1.15];
   };
   const [ex0, ey0] = grow(x0, y0);
   const [ex1, ey1] = grow(x1, y1);
@@ -213,7 +206,10 @@ export function mountCanvas2DTunnel(
   const textures = createProjectCardTextures(projects, 1);
   const images = textures.map((t) => t.image as HTMLCanvasElement);
   const floorCanvas = createFloorCanvas();
-  const flowAvatar = loadFlowAvatarImages();
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const glbAvatar = createGlbIsaacAvatar("./models/isaac-rigged.glb", prefersReducedMotion);
 
   const camera = new THREE.PerspectiveCamera(68, 1, NEAR, 120);
   const floorNode = new THREE.Object3D();
@@ -478,90 +474,41 @@ export function mountCanvas2DTunnel(
     return outline;
   };
 
-  const drawAvatar = (time: number, lookYaw: number) => {
-    const horizDist = Math.hypot(frame.camPos.x, frame.camPos.z);
-    const elevAngle = Math.atan2(frame.camPos.y - 1.0, Math.max(0.01, horizDist));
+  let lastNowMs = 0;
+  let lastActiveIndexForGlance = getState().activeIndex;
 
-    // Use the articulated 4-layer Google Flow rig on eye-level & gallery beats (0, 1, 3);
-    // keep the 3D overhead capsule projection on Beat 2 when the crane looks straight down.
-    if (flowAvatar.ready && elevAngle < 0.72) {
-      const feetCam = new THREE.Vector3(0, 0, 0).applyMatrix4(camera.matrixWorldInverse);
-      const headCam = new THREE.Vector3(0, 1.92, 0).applyMatrix4(camera.matrixWorldInverse);
-      if (feetCam.z < -NEAR && headCam.z < -NEAR) {
-        const footX = projectX(feetCam.x, feetCam.z);
-        const footY = projectY(feetCam.y, feetCam.z);
-        const headY = projectY(headCam.y, headCam.z);
-        const visH = Math.max(12, footY - headY);
-        const drawH = visH / FLOW_VISIBLE_H_FRAC;
-        const drawW = drawH * FLOW_AVATAR_ASPECT;
-        const originX = footX - drawW * 0.5;
-        const originY = footY - drawH * FLOW_FEET_V;
+  const drawAvatar = (nowMs: number, lookYaw: number) => {
+    const dt = lastNowMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastNowMs) / 1000)) : 0.016;
+    lastNowMs = nowMs;
+    const state = getState();
+    const cardDelta = state.activeIndex - lastActiveIndexForGlance;
+    lastActiveIndexForGlance = state.activeIndex;
 
-        const breath = Math.sin(time * 1.45);
-        const breathY = breath * drawH * 0.0028;
-        const armSwayL = Math.sin(time * 1.05) * 0.018 + breath * 0.006;
-        const armSwayR = Math.sin(time * 1.05 + 1.9) * 0.016 - breath * 0.005;
-        // Observe the lifted card on the left while keeping subtle organic head motion
-        const observeScan = Math.sin(time * 0.65) * 0.032 * frame.floorWeight;
-        const cardGlance = -0.04 * frame.liftAlpha;
-        const headTilt = Math.max(-0.09, Math.min(0.09, cardGlance + observeScan - lookYaw * 0.09));
-        const headShiftX = Math.max(
-          -drawW * 0.018,
-          Math.min(drawW * 0.018, (cardGlance + observeScan - lookYaw * 0.16) * drawW * 0.11)
-        );
-
-        const drawLayerRotated = (
-          img: HTMLImageElement,
-          pivotU: number,
-          pivotV: number,
-          angle: number,
-          dx = 0,
-          dy = 0
-        ) => {
-          const px = originX + pivotU * drawW;
-          const py = originY + pivotV * drawH + dy;
-          ctx.save();
-          ctx.translate(px + dx, py);
-          ctx.rotate(angle);
-          ctx.drawImage(img, -pivotU * drawW, -pivotV * drawH, drawW, drawH);
-          ctx.restore();
-        };
-
-        // 1. Asymmetric relaxed arms behind torso seam
-        drawLayerRotated(
-          flowAvatar.armL,
-          FLOW_PIVOTS.leftShoulder.u,
-          FLOW_PIVOTS.leftShoulder.v,
-          -RELAXED_ARM_RAD + armSwayL,
-          0,
-          breathY
-        );
-        drawLayerRotated(
-          flowAvatar.armR,
-          FLOW_PIVOTS.rightShoulder.u,
-          FLOW_PIVOTS.rightShoulder.v,
-          RELAXED_ARM_RAD - armSwayR,
-          0,
-          breathY
-        );
-
-        // 2. Tailored suit torso & trousers anchored strictly at y=0 (sneakers stay planted!)
-        ctx.drawImage(flowAvatar.body, originX, originY, drawW, drawH);
-
-        // 3. Head pivoting subtly at the collar toward the active lifted card
-        drawLayerRotated(
-          flowAvatar.head,
-          FLOW_PIVOTS.neck.u,
-          FLOW_PIVOTS.neck.v,
-          headTilt,
-          headShiftX,
-          breathY
-        );
-        return;
-      }
+    // Render the exact same rigged 3D .glb across ALL beats (0, 1, 2, 3) on CPU!
+    if (glbAvatar.isReady()) {
+      const stanceYaw = frame.isNarrow ? -2.65 : -2.08;
+      glbAvatar.root.rotation.y = stanceYaw;
+      glbAvatar.update(
+        dt,
+        frame.spotPos,
+        state.pointer.x,
+        state.pointer.y,
+        frame.floorWeight,
+        cardDelta
+      );
+      glbAvatar.renderToCanvas2D(
+        ctx,
+        camera,
+        projectX,
+        projectY,
+        NEAR,
+        frame.bounceIntensity
+      );
+      return;
     }
 
-    avatarNode.rotation.y = frame.avatarRotY;
+    const time = nowMs / 1000;
+    avatarNode.rotation.y = frame.isNarrow ? -2.65 + Math.PI : -2.08 + Math.PI;
     avatarNode.updateMatrixWorld(true);
     camMat.multiplyMatrices(camera.matrixWorldInverse, avatarNode.matrixWorld);
 
@@ -755,7 +702,7 @@ export function mountCanvas2DTunnel(
       }
     }
 
-    drawAvatar(nowMs / 1000, frame.avatarLookYaw);
+    drawAvatar(nowMs, frame.avatarLookYaw);
     hitPolys = nextHits;
   };
   rafId = window.requestAnimationFrame(render);
@@ -767,6 +714,7 @@ export function mountCanvas2DTunnel(
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointerup", onPointerUp);
     textures.forEach((t) => t.dispose());
+    glbAvatar.dispose();
     if (canvas.parentNode === container) container.removeChild(canvas);
   };
 }

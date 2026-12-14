@@ -34,8 +34,8 @@ export const DESKTOP_KEYFRAMES: readonly CameraKeyframe[] = [
   { u: 0.35, pos: [-12.0, 4.5, 8.8], look: [1.8, 3.6, -13.0], fov: 66 },
   // Beat 2 (03 / 03): high crane over the floor, ring arcing across the top, Isaac centered below
   { u: 0.78, pos: [3.2, 13.5, 6.0], look: [-2.2, 0.2, -2.8], fov: 58 },
-  // Beat 3 (floor 01 / 09 .. 09 / 09): eye level behind and right of Isaac facing the lifted card
-  { u: 1.0, pos: [-0.25, 1.58, 3.55], look: [-1.05, 1.95, -5.0], fov: 50 },
+  // Beat 3 (floor 01 / 09 .. 09 / 09): eye level behind and right of Isaac facing the lifted card (full figure + sneakers in frame)
+  { u: 1.0, pos: [-0.25, 1.54, 4.15], look: [-1.02, 1.62, -5.0], fov: 52 },
 ];
 
 export const MOBILE_KEYFRAMES: readonly CameraKeyframe[] = [
