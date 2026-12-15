@@ -250,35 +250,24 @@ export function computeTunnelFrame(
   // Dim the surrounding wall slightly on the floor so the lifted card pops
   out.wallTint = THREE.MathUtils.lerp(1.0, 0.72, liftAlpha);
 
-  // Walk Isaac straight down the center aisle (0.35, 0, -5.6) -> (0, 0, 0) once the camera swings around front (u: 0.32 -> 0.92)
-  // so his front-facing walk and back-facing reverse walk stay aligned with the camera sightline (no sideways crab-sliding).
-  const walkInProgress = smoothstep((u - 0.32) / 0.6);
-  let avatarX = THREE.MathUtils.lerp(0.35, 0.0, walkInProgress);
-  let avatarZ = THREE.MathUtils.lerp(-5.6, 0.0, walkInProgress);
+  // Keep Isaac anchored on his center spotlight mark (0, 0, 0) while the camera cranes down the amphitheater.
+  out.avatarPos.set(0, 0, 0);
 
-  // When stepping into a project, Isaac turns (0..0.42) then walks forward toward the lifted card (0.42..1.0)
+  // When stepping into a project, smoothly push the camera and lifted card together into the dossier handoff.
   const stepP = Math.max(0, Math.min(1, input.stepInProgress ?? 0));
   if (stepP > 0.001) {
-    const strideAdvance = smoothstep((stepP - 0.42) / 0.58);
-    const targetWalkX = isNarrow ? 0.0 : -0.68;
-    const targetWalkZ = isNarrow ? -1.55 : -2.35;
-    avatarX = THREE.MathUtils.lerp(avatarX, targetWalkX, strideAdvance);
-    avatarZ = THREE.MathUtils.lerp(avatarZ, targetWalkZ, strideAdvance);
-
-    // Subtle cinematic camera push-in and card presentation as Isaac steps into the work
     const dolly = smoothstep(stepP);
     out.spotPos.x = THREE.MathUtils.lerp(out.spotPos.x, isNarrow ? 0.0 : -0.95, dolly);
-    out.spotPos.y = THREE.MathUtils.lerp(out.spotPos.y, 2.28, dolly);
-    out.spotPos.z = THREE.MathUtils.lerp(out.spotPos.z, isNarrow ? -2.0 : -3.1, dolly);
-    out.spotRotY = THREE.MathUtils.lerp(out.spotRotY, isNarrow ? 0 : 0.1, dolly);
+    out.spotPos.y = THREE.MathUtils.lerp(out.spotPos.y, 2.25, dolly);
+    out.spotPos.z = THREE.MathUtils.lerp(out.spotPos.z, isNarrow ? -1.95 : -2.95, dolly);
+    out.spotRotY = THREE.MathUtils.lerp(out.spotRotY, isNarrow ? 0 : 0.08, dolly);
     out.spotScale = THREE.MathUtils.lerp(out.spotScale, isNarrow ? 0.78 : 1.08, dolly);
 
-    out.camPos.x = THREE.MathUtils.lerp(out.camPos.x, isNarrow ? 0.0 : -0.45, dolly);
-    out.camPos.z = THREE.MathUtils.lerp(out.camPos.z, out.camPos.z - 0.85, dolly);
-    out.lookAt.x = THREE.MathUtils.lerp(out.lookAt.x, isNarrow ? 0.0 : -0.82, dolly);
-    out.lookAt.y = THREE.MathUtils.lerp(out.lookAt.y, 1.98, dolly);
+    out.camPos.x = THREE.MathUtils.lerp(out.camPos.x, isNarrow ? 0.0 : -0.52, dolly);
+    out.camPos.z = THREE.MathUtils.lerp(out.camPos.z, out.camPos.z - 0.9, dolly);
+    out.lookAt.x = THREE.MathUtils.lerp(out.lookAt.x, isNarrow ? 0.0 : -0.85, dolly);
+    out.lookAt.y = THREE.MathUtils.lerp(out.lookAt.y, 2.02, dolly);
   }
-  out.avatarPos.set(avatarX, 0, avatarZ);
 
   out.avatarRotY = THREE.MathUtils.lerp(0.18, 0.28, floorWeight);
   out.avatarLookYaw = 0.24 + ptr.x * 0.18 - fractional * 0.34;

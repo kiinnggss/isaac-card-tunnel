@@ -488,18 +488,13 @@ export function mountCanvas2DTunnel(
   const feetCam = new THREE.Vector3();
   const headCam = new THREE.Vector3();
   let lastAvatarMs = 0;
-  let prevDescent = getState().descent;
   let stepInProgress = 0;
   let avatarHitRect: { x: number; y: number; w: number; h: number } | null = null;
 
-  const drawAvatar = (dt: number, nowMs: number, lookYaw: number) => {
-    const state = getState();
-    const descentVel = (state.descent - prevDescent) / dt;
-    prevDescent = state.descent;
+  const drawAvatar = (nowMs: number, lookYaw: number) => {
+    const drawable = videoRig.getDrawable();
 
-    const rigState = videoRig.update(dt, descentVel, state.descent, state.activeIndex, !!state.steppingInto);
-
-    if (rigState.current) {
+    if (drawable) {
       feetWorld.copy(frame.avatarPos);
       headWorld.set(frame.avatarPos.x, 1.92, frame.avatarPos.z);
       feetCam.copy(feetWorld).applyMatrix4(camera.matrixWorldInverse);
@@ -519,10 +514,9 @@ export function mountCanvas2DTunnel(
         ctx.save();
         ctx.translate(footX, footY - visH * 0.008);
         ctx.scale(drawW * 0.34, Math.max(4, drawW * 0.085));
-        const shadowStrength = THREE.MathUtils.lerp(0.48, 0.22, stepInProgress);
         const ao = ctx.createRadialGradient(0, 0, 0.08, 0, 0, 1.0);
-        ao.addColorStop(0.0, `rgba(0,0,0,${shadowStrength})`);
-        ao.addColorStop(0.55, `rgba(0,0,0,${shadowStrength * 0.45})`);
+        ao.addColorStop(0.0, "rgba(0,0,0,0.48)");
+        ao.addColorStop(0.55, "rgba(0,0,0,0.22)");
         ao.addColorStop(1.0, "rgba(0,0,0,0.0)");
         ctx.fillStyle = ao;
         ctx.beginPath();
@@ -530,13 +524,8 @@ export function mountCanvas2DTunnel(
         ctx.fill();
         ctx.restore();
 
-        if (rigState.previous && rigState.prevOpacity > 0.005) {
-          ctx.globalAlpha = rigState.prevOpacity;
-          ctx.drawImage(rigState.previous, originX, originY, drawW, drawH);
-        }
-        ctx.globalAlpha = rigState.blend;
-        ctx.drawImage(rigState.current, originX, originY, drawW, drawH);
         ctx.globalAlpha = 1;
+        ctx.drawImage(drawable, originX, originY, drawW, drawH);
         return;
       }
     }
@@ -651,7 +640,6 @@ export function mountCanvas2DTunnel(
       y <= avatarHitRect.y + avatarHitRect.h
     ) {
       gallerySound.playTick(520);
-      videoRig.triggerTurnAround();
       return;
     }
     for (let i = hitPolys.length - 1; i >= 0; i--) {
@@ -677,7 +665,7 @@ export function mountCanvas2DTunnel(
     lastAvatarMs = nowMs;
     const state = getState();
     if (state.steppingInto) {
-      stepInProgress = Math.min(1, stepInProgress + dt / 1.85);
+      stepInProgress = Math.min(1, stepInProgress + dt / 0.52);
     } else {
       stepInProgress = Math.max(0, stepInProgress - dt / 0.35);
     }
@@ -762,7 +750,7 @@ export function mountCanvas2DTunnel(
       }
     }
 
-    drawAvatar(dt, nowMs, frame.avatarLookYaw);
+    drawAvatar(nowMs, frame.avatarLookYaw);
     hitPolys = nextHits;
   };
   rafId = window.requestAnimationFrame(render);

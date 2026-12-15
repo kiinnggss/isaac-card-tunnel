@@ -141,12 +141,12 @@ export default function App() {
         setDossierProject(project);
         return;
       }
-      // Let Isaac turn 180 deg and step toward the lifted card before opening the project dossier
+      // Smooth 520ms camera push-in toward the lifted card before opening the project dossier
       setSteppingInto(true);
       stepTimerRef.current = window.setTimeout(() => {
         stepTimerRef.current = null;
         setDossierProject(project);
-      }, 1850);
+      }, 520);
     },
     [prefersReducedMotion]
   );

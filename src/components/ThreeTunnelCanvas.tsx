@@ -9,7 +9,6 @@ import {
   VIDEO_VISIBLE_H_FRAC,
   createContactShadowTexture,
   createVideoIsaacRig,
-  type IsaacClipKey,
 } from "../lib/videoIsaacAvatar";
 import { gallerySound } from "../lib/sound";
 import {
@@ -243,7 +242,7 @@ export function ThreeTunnelCanvas({
     const spotlightMesh = new THREE.Mesh(spotGeo, spotMat);
     spotlightGroup.add(spotlightMesh);
 
-    // --- 5-Clip Interactive Transparent Video Rig (idle, look-around, walk, 360 turn, step-inside) ---
+    // --- Single Unbroken Transparent Master Video Loop ---
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -259,21 +258,13 @@ export function ThreeTunnelCanvas({
     const posterTex = new THREE.Texture(videoRig.poster);
     posterTex.colorSpace = THREE.SRGBColorSpace;
 
-    const clipTexMap: Record<IsaacClipKey, THREE.VideoTexture> = {
-      idle: new THREE.VideoTexture(videoRig.videos.idle),
-      look: new THREE.VideoTexture(videoRig.videos.look),
-      walk: new THREE.VideoTexture(videoRig.videos.walk),
-      turn: new THREE.VideoTexture(videoRig.videos.turn),
-      stepIn: new THREE.VideoTexture(videoRig.videos.stepIn),
-    };
-    (Object.keys(clipTexMap) as IsaacClipKey[]).forEach((k) => {
-      clipTexMap[k].colorSpace = THREE.SRGBColorSpace;
-      clipTexMap[k].minFilter = THREE.LinearFilter;
-      clipTexMap[k].magFilter = THREE.LinearFilter;
-    });
+    const videoTex = new THREE.VideoTexture(videoRig.video);
+    videoTex.colorSpace = THREE.SRGBColorSpace;
+    videoTex.minFilter = THREE.LinearFilter;
+    videoTex.magFilter = THREE.LinearFilter;
 
     const avatarGeo = new THREE.PlaneGeometry(videoW, videoH);
-    const currMat = new THREE.MeshBasicMaterial({
+    const avatarMat = new THREE.MeshBasicMaterial({
       map: posterTex,
       transparent: true,
       alphaTest: 0.01,
@@ -281,26 +272,12 @@ export function ThreeTunnelCanvas({
       side: THREE.DoubleSide,
       opacity: 1,
     });
-    const prevMat = new THREE.MeshBasicMaterial({
-      map: posterTex,
-      transparent: true,
-      alphaTest: 0.01,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      opacity: 0,
-    });
 
-    const currPlane = new THREE.Mesh(avatarGeo, currMat);
-    currPlane.position.set(0, videoOriginY - videoH * 0.5, 0.002);
-    currPlane.renderOrder = 11;
-    currPlane.visible = false;
-    avatarGroup.add(currPlane);
-
-    const prevPlane = new THREE.Mesh(avatarGeo, prevMat);
-    prevPlane.position.set(0, videoOriginY - videoH * 0.5, -0.002);
-    prevPlane.renderOrder = 10;
-    prevPlane.visible = false;
-    avatarGroup.add(prevPlane);
+    const avatarPlane = new THREE.Mesh(avatarGeo, avatarMat);
+    avatarPlane.position.set(0, videoOriginY - videoH * 0.5, 0);
+    avatarPlane.renderOrder = 10;
+    avatarPlane.visible = false;
+    avatarGroup.add(avatarPlane);
 
     // Soft double-sneaker contact shadow on the floor
     const contactTex = createContactShadowTexture();
@@ -338,9 +315,8 @@ export function ThreeTunnelCanvas({
         if (active) stateRef.current.onStepInside(active);
         return;
       }
-      if (currPlane.visible && raycaster.intersectObject(currPlane, false).length > 0) {
+      if (avatarPlane.visible && raycaster.intersectObject(avatarPlane, false).length > 0) {
         gallerySound.playTick(520);
-        videoRig.triggerTurnAround();
         return;
       }
       const wallHits = raycaster.intersectObjects(wallMeshes, false);
@@ -366,22 +342,8 @@ export function ThreeTunnelCanvas({
     const clock = new THREE.Clock();
     const frame = createTunnelFrame();
     let lastActiveTexIndex = -1;
-    let prevDescent = stateRef.current.descent;
     let stepInProgress = 0;
     let posterUploaded = false;
-
-    const resolveTex = (key: IsaacClipKey | null): THREE.Texture | null => {
-      if (!key) return null;
-      if (videoRig.isClipReady(key)) return clipTexMap[key];
-      if (videoRig.isPosterReady()) {
-        if (!posterUploaded) {
-          posterTex.needsUpdate = true;
-          posterUploaded = true;
-        }
-        return posterTex;
-      }
-      return null;
-    };
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
@@ -389,7 +351,7 @@ export function ThreeTunnelCanvas({
 
       const state = stateRef.current;
       if (state.steppingInto) {
-        stepInProgress = Math.min(1, stepInProgress + dt / 1.85);
+        stepInProgress = Math.min(1, stepInProgress + dt / 0.52);
       } else {
         stepInProgress = Math.max(0, stepInProgress - dt / 0.35);
       }
@@ -424,33 +386,21 @@ export function ThreeTunnelCanvas({
         mat.color.setScalar(frame.wallTint);
       }
 
-      const descentVel = (state.descent - prevDescent) / dt;
-      prevDescent = state.descent;
-
-      const rigState = videoRig.update(dt, descentVel, state.descent, state.activeIndex, !!state.steppingInto);
-      const currTex = resolveTex(rigState.currentKey);
-      const prevTex = resolveTex(rigState.previousKey);
-
-      if (currTex) {
-        if (currMat.map !== currTex) {
-          currMat.map = currTex;
-          currMat.needsUpdate = true;
+      if (videoRig.isVideoReady()) {
+        if (avatarMat.map !== videoTex) {
+          avatarMat.map = videoTex;
+          avatarMat.needsUpdate = true;
         }
-        currMat.opacity = rigState.blend;
-        currPlane.visible = true;
-      }
-      if (prevTex && rigState.prevOpacity > 0.005) {
-        if (prevMat.map !== prevTex) {
-          prevMat.map = prevTex;
-          prevMat.needsUpdate = true;
+        avatarPlane.visible = true;
+      } else if (videoRig.isPosterReady()) {
+        if (!posterUploaded) {
+          posterTex.needsUpdate = true;
+          posterUploaded = true;
         }
-        prevMat.opacity = rigState.prevOpacity;
-        prevPlane.visible = true;
-      } else {
-        prevPlane.visible = false;
+        avatarPlane.visible = true;
       }
 
-      // Position Isaac and his grounded contact shadow along his walk-in / walk-back / step-inside path
+      // Position Isaac and his grounded contact shadow on the center spotlight
       avatarGroup.position.copy(frame.avatarPos);
       avatarGroup.rotation.y = Math.atan2(
         frame.camPos.x - frame.avatarPos.x,
@@ -458,9 +408,8 @@ export function ThreeTunnelCanvas({
       );
       contactMesh.position.set(frame.avatarPos.x - 0.04, 0.006, frame.avatarPos.z - 0.02);
       const warmTint = frame.liftAlpha * 0.055;
-      currMat.color.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
-      prevMat.color.copy(currMat.color);
-      contactMat.opacity = THREE.MathUtils.lerp(0.92, 0.38, stepInProgress);
+      avatarMat.color.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
+      contactMat.opacity = 0.92;
 
       cardBounceLight.position.set(
         frame.spotPos.x * 0.72,
@@ -482,11 +431,10 @@ export function ThreeTunnelCanvas({
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
       videoRig.dispose();
-      (Object.keys(clipTexMap) as IsaacClipKey[]).forEach((k) => clipTexMap[k].dispose());
+      videoTex.dispose();
       posterTex.dispose();
       avatarGeo.dispose();
-      currMat.dispose();
-      prevMat.dispose();
+      avatarMat.dispose();
       contactGeo.dispose();
       contactMat.dispose();
       contactTex.dispose();
