@@ -53,10 +53,18 @@ export default function App() {
   const [soundOn, setSoundOn] = useState<boolean>(false);
   const [indexOpen, setIndexOpen] = useState<boolean>(false);
   const [dossierProject, setDossierProject] = useState<TunnelProject | null>(null);
+  const [steppingInto, setSteppingInto] = useState<boolean>(false);
+  const stepTimerRef = useRef<number | null>(null);
 
   const dragStartRef = useRef<{ x: number; y: number; progress: number } | null>(null);
 
   const modalOpen = indexOpen || dossierProject !== null;
+
+  useEffect(() => {
+    return () => {
+      if (stepTimerRef.current !== null) window.clearTimeout(stepTimerRef.current);
+    };
+  }, []);
 
   // Deterministic inspection hook for automated beat verification
   useEffect(() => {
@@ -122,6 +130,36 @@ export default function App() {
     targetProgressRef.current = CRANE_END + nextIdx;
   }, []);
 
+  const handleOpenDossier = useCallback(
+    (project: TunnelProject) => {
+      gallerySound.playStepInside();
+      if (stepTimerRef.current !== null) {
+        window.clearTimeout(stepTimerRef.current);
+        stepTimerRef.current = null;
+      }
+      if (prefersReducedMotion) {
+        setDossierProject(project);
+        return;
+      }
+      // Play Isaac's walk-into-project clip briefly before gliding open the project dossier
+      setSteppingInto(true);
+      stepTimerRef.current = window.setTimeout(() => {
+        stepTimerRef.current = null;
+        setDossierProject(project);
+      }, 1250);
+    },
+    [prefersReducedMotion]
+  );
+
+  const handleCloseDossier = useCallback(() => {
+    if (stepTimerRef.current !== null) {
+      window.clearTimeout(stepTimerRef.current);
+      stepTimerRef.current = null;
+    }
+    setDossierProject(null);
+    setSteppingInto(false);
+  }, []);
+
   // Wheel navigation
   useEffect(() => {
     const onWheel = (e: WheelEvent) => {
@@ -165,8 +203,7 @@ export default function App() {
             0,
             TUNNEL_PROJECTS.length - 1
           );
-          gallerySound.playStepInside();
-          setDossierProject(TUNNEL_PROJECTS[idx]);
+          handleOpenDossier(TUNNEL_PROJECTS[idx]);
         } else {
           jumpToFloor(0);
         }
@@ -175,7 +212,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [modalOpen, renderProgress, stepProject, jumpToFloor]);
+  }, [modalOpen, renderProgress, stepProject, jumpToFloor, handleOpenDossier]);
 
   // Pointer parallax & drag/touch scrubbing
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -226,11 +263,6 @@ export default function App() {
     setSoundOn(next);
   };
 
-  const handleOpenDossier = (project: TunnelProject) => {
-    gallerySound.playStepInside();
-    setDossierProject(project);
-  };
-
   // Derived stage values
   const descent = clamp(renderProgress / CRANE_END, 0, 1);
   const continuousIndex = clamp(renderProgress - CRANE_END, 0, TUNNEL_PROJECTS.length - 1);
@@ -268,6 +300,7 @@ export default function App() {
         continuousIndex={continuousIndex}
         activeIndex={activeIndex}
         pointer={pointer}
+        steppingInto={steppingInto}
         onSelectProject={(idx) => jumpToFloor(idx)}
         onStepInside={handleOpenDossier}
       />
@@ -452,7 +485,7 @@ export default function App() {
       {/* Project Dossier Modal */}
       <ProjectDossierModal
         project={dossierProject}
-        onClose={() => setDossierProject(null)}
+        onClose={handleCloseDossier}
         onPrev={() => handleDossierStep(-1)}
         onNext={() => handleDossierStep(1)}
       />

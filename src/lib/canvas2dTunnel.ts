@@ -5,8 +5,9 @@ import {
   VIDEO_AVATAR_ASPECT,
   VIDEO_FEET_V,
   VIDEO_VISIBLE_H_FRAC,
-  createVideoIsaacSource,
+  createVideoIsaacRig,
 } from "./videoIsaacAvatar";
+import { gallerySound } from "./sound";
 import {
   CARD_H,
   CARD_W,
@@ -29,6 +30,7 @@ import {
 
 export interface Canvas2DTunnelState extends TunnelInput {
   projects: TunnelProject[];
+  steppingInto?: boolean;
   onSelectProject: (index: number) => void;
   onStepInside: (project: TunnelProject) => void;
 }
@@ -214,7 +216,7 @@ export function mountCanvas2DTunnel(
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const videoSource = createVideoIsaacSource(prefersReducedMotion);
+  const videoRig = createVideoIsaacRig(prefersReducedMotion);
 
   const camera = new THREE.PerspectiveCamera(68, 1, NEAR, 120);
   const floorNode = new THREE.Object3D();
@@ -483,10 +485,23 @@ export function mountCanvas2DTunnel(
   const headWorld = new THREE.Vector3(0, 1.92, 0);
   const feetCam = new THREE.Vector3();
   const headCam = new THREE.Vector3();
+  let lastAvatarMs = 0;
+  let prevContinuous = getState().continuousIndex;
+  let prevDescent = getState().descent;
+  let avatarHitRect: { x: number; y: number; w: number; h: number } | null = null;
 
   const drawAvatar = (nowMs: number, lookYaw: number) => {
-    const drawable = videoSource.getDrawable();
-    if (drawable) {
+    const dt = lastAvatarMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastAvatarMs) / 1000)) : 0.016;
+    lastAvatarMs = nowMs;
+    const state = getState();
+    const scrollSpeed =
+      (Math.abs(state.continuousIndex - prevContinuous) + Math.abs(state.descent - prevDescent) * 2.2) / dt;
+    prevContinuous = state.continuousIndex;
+    prevDescent = state.descent;
+
+    const rigState = videoRig.update(dt, scrollSpeed, state.descent >= 0.9, !!state.steppingInto);
+
+    if (rigState.current) {
       feetCam.copy(feetWorld).applyMatrix4(camera.matrixWorldInverse);
       headCam.copy(headWorld).applyMatrix4(camera.matrixWorldInverse);
       if (feetCam.z < -NEAR && headCam.z < -NEAR) {
@@ -498,14 +513,16 @@ export function mountCanvas2DTunnel(
         const drawW = drawH * VIDEO_AVATAR_ASPECT;
         const originX = footX - drawW * 0.5;
         const originY = footY - drawH * VIDEO_FEET_V;
+        avatarHitRect = { x: originX + drawW * 0.12, y: originY + drawH * 0.03, w: drawW * 0.76, h: drawH * 0.94 };
 
         // Soft contact shadow directly under Isaac's planted white sneakers
         ctx.save();
         ctx.translate(footX, footY - visH * 0.008);
         ctx.scale(drawW * 0.34, Math.max(4, drawW * 0.085));
+        const shadowStrength = rigState.currentKey === "stepIn" ? 0.24 : 0.48;
         const ao = ctx.createRadialGradient(0, 0, 0.08, 0, 0, 1.0);
-        ao.addColorStop(0.0, "rgba(0,0,0,0.48)");
-        ao.addColorStop(0.55, "rgba(0,0,0,0.22)");
+        ao.addColorStop(0.0, `rgba(0,0,0,${shadowStrength})`);
+        ao.addColorStop(0.55, `rgba(0,0,0,${shadowStrength * 0.45})`);
         ao.addColorStop(1.0, "rgba(0,0,0,0.0)");
         ctx.fillStyle = ao;
         ctx.beginPath();
@@ -513,11 +530,17 @@ export function mountCanvas2DTunnel(
         ctx.fill();
         ctx.restore();
 
+        if (rigState.previous && rigState.blend < 0.999) {
+          ctx.globalAlpha = 1 - rigState.blend;
+          ctx.drawImage(rigState.previous, originX, originY, drawW, drawH);
+        }
+        ctx.globalAlpha = rigState.blend;
+        ctx.drawImage(rigState.current, originX, originY, drawW, drawH);
         ctx.globalAlpha = 1;
-        ctx.drawImage(drawable, originX, originY, drawW, drawH);
         return;
       }
     }
+    avatarHitRect = null;
 
     const time = nowMs / 1000;
     avatarNode.rotation.y = frame.isNarrow ? -2.65 + Math.PI : -2.08 + Math.PI;
@@ -610,14 +633,32 @@ export function mountCanvas2DTunnel(
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    // Check spotlight card first, then Isaac click-to-turn-around, then wall cards
+    for (let i = hitPolys.length - 1; i >= 0; i--) {
+      const hit = hitPolys[i];
+      if (hit.kind === "spotlight" && pointInPolygon(x, y, hit.poly)) {
+        const state = getState();
+        const active = state.projects[state.activeIndex];
+        if (active) state.onStepInside(active);
+        return;
+      }
+    }
+    if (
+      avatarHitRect &&
+      x >= avatarHitRect.x &&
+      x <= avatarHitRect.x + avatarHitRect.w &&
+      y >= avatarHitRect.y &&
+      y <= avatarHitRect.y + avatarHitRect.h
+    ) {
+      gallerySound.playTick(520);
+      videoRig.triggerTurnAround();
+      return;
+    }
     for (let i = hitPolys.length - 1; i >= 0; i--) {
       const hit = hitPolys[i];
       if (!pointInPolygon(x, y, hit.poly)) continue;
       const state = getState();
-      if (hit.kind === "spotlight") {
-        const active = state.projects[state.activeIndex];
-        if (active) state.onStepInside(active);
-      } else {
+      if (hit.kind === "wall") {
         state.onSelectProject(hit.projectIndex);
       }
       return;
@@ -726,7 +767,7 @@ export function mountCanvas2DTunnel(
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointerup", onPointerUp);
     textures.forEach((t) => t.dispose());
-    videoSource.dispose();
+    videoRig.dispose();
     if (canvas.parentNode === container) container.removeChild(canvas);
   };
 }

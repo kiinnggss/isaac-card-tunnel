@@ -1,28 +1,64 @@
 import * as THREE from "three";
 
 /**
- * Cropped 416x1072 transparent VP9 WebM video sprite of Isaac in his relaxed
- * 3/4 gallery stance (head top at y=32px, sneaker soles planted at y=1044px).
+ * Pixel-aligned 416x1072 transparent VP9 WebM video sprites of Isaac
+ * (head top at y=32px, sneaker soles planted at y=1044px).
  */
 export const VIDEO_AVATAR_ASPECT = 416 / 1072;
 export const VIDEO_HEAD_TOP_V = 32 / 1072;
 export const VIDEO_FEET_V = 1044 / 1072;
 export const VIDEO_VISIBLE_H_FRAC = VIDEO_FEET_V - VIDEO_HEAD_TOP_V;
 
-export interface VideoIsaacSource {
-  video: HTMLVideoElement;
+export type IsaacClipKey = "idle" | "look" | "walk" | "turn" | "stepIn";
+
+const CLIP_URLS: Record<IsaacClipKey, string> = {
+  idle: "./models/isaac-hero.webm",
+  look: "./models/isaac-look-around.webm",
+  walk: "./models/isaac-walk.webm",
+  turn: "./models/isaac-turn-around.webm",
+  stepIn: "./models/isaac-step-inside.webm",
+};
+
+const CLIP_LOOPS: Record<IsaacClipKey, boolean> = {
+  idle: true,
+  look: false,
+  walk: true,
+  turn: false,
+  stepIn: false,
+};
+
+const CROSSFADE_SEC = 0.28;
+
+export interface ActiveVideoRenderState {
+  currentKey: IsaacClipKey;
+  current: HTMLVideoElement | HTMLImageElement | null;
+  previousKey: IsaacClipKey | null;
+  previous: HTMLVideoElement | HTMLImageElement | null;
+  /** 0..1 blend toward current (1 = fully current) */
+  blend: number;
+}
+
+export interface VideoIsaacRig {
   poster: HTMLImageElement;
-  isVideoReady: () => boolean;
+  videos: Record<IsaacClipKey, HTMLVideoElement>;
+  isClipReady: (key: IsaacClipKey) => boolean;
   isPosterReady: () => boolean;
-  getDrawable: () => HTMLVideoElement | HTMLImageElement | null;
+  /** Call every animation frame to advance the state machine and crossfade blend. */
+  update: (
+    dt: number,
+    scrollSpeed: number,
+    onFloor: boolean,
+    steppingInto: boolean
+  ) => ActiveVideoRenderState;
+  /** Trigger the 360-degree turn-around clip (e.g. when clicking Isaac). */
+  triggerTurnAround: () => void;
   dispose: () => void;
 }
 
-export function createVideoIsaacSource(
+export function createVideoIsaacRig(
   prefersReducedMotion = false,
-  videoUrl = "./models/isaac-hero.webm",
   posterUrl = "./images/isaac-video-poster.webp"
-): VideoIsaacSource {
+): VideoIsaacRig {
   const poster = new Image();
   poster.crossOrigin = "anonymous";
   poster.decoding = "async";
@@ -32,75 +68,235 @@ export function createVideoIsaacSource(
   };
   poster.src = posterUrl;
 
-  const video = document.createElement("video");
-  video.crossOrigin = "anonymous";
-  video.loop = true;
-  video.muted = true;
-  video.defaultMuted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  video.setAttribute("playsinline", "");
-  video.setAttribute("muted", "");
+  const readyMap: Record<IsaacClipKey, boolean> = {
+    idle: false,
+    look: false,
+    walk: false,
+    turn: false,
+    stepIn: false,
+  };
 
-  let videoReady = false;
   let disposed = false;
 
-  const tryPlay = () => {
-    if (disposed || prefersReducedMotion) return;
-    if (video.paused) {
-      video.play().catch(() => {
-        // Browser may require a user gesture before playback starts
-      });
+  const makeVideo = (key: IsaacClipKey): HTMLVideoElement => {
+    const v = document.createElement("video");
+    v.crossOrigin = "anonymous";
+    v.loop = CLIP_LOOPS[key];
+    v.muted = true;
+    v.defaultMuted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.setAttribute("playsinline", "");
+    v.setAttribute("muted", "");
+    const onReady = () => {
+      if (v.videoWidth > 0 && v.videoHeight > 0) {
+        readyMap[key] = true;
+        if (key === currentKey && !prefersReducedMotion) {
+          v.play().catch(() => {});
+        }
+      }
+    };
+    v.addEventListener("loadeddata", onReady);
+    v.addEventListener("canplay", onReady);
+    if (!prefersReducedMotion) {
+      v.src = CLIP_URLS[key];
+      v.load();
+    }
+    return v;
+  };
+
+  let currentKey: IsaacClipKey = "idle";
+  let previousKey: IsaacClipKey | null = null;
+  let blend = 1;
+
+  const videos: Record<IsaacClipKey, HTMLVideoElement> = {
+    idle: makeVideo("idle"),
+    look: makeVideo("look"),
+    walk: makeVideo("walk"),
+    turn: makeVideo("turn"),
+    stepIn: makeVideo("stepIn"),
+  };
+
+  let walkHoldTimer = 0;
+  let ambientTimer = 0;
+  let ambientCycleCount = 0;
+  let wasSteppingInto = false;
+  let oneShotElapsed = 0;
+
+  const isClipReady = (key: IsaacClipKey): boolean => {
+    const v = videos[key];
+    return !prefersReducedMotion && readyMap[key] && v.readyState >= 2 && v.videoWidth > 0;
+  };
+
+  const startClip = (nextKey: IsaacClipKey, restart = false) => {
+    if (nextKey === currentKey && !restart) return;
+    if (nextKey !== "idle" && !isClipReady(nextKey)) return;
+
+    previousKey = currentKey;
+    currentKey = nextKey;
+    blend = 0;
+    oneShotElapsed = 0;
+
+    const v = videos[nextKey];
+    if (restart || !CLIP_LOOPS[nextKey]) {
+      try {
+        v.currentTime = 0;
+      } catch {
+        // Ignore seek error before metadata
+      }
+    }
+    if (!prefersReducedMotion) {
+      v.play().catch(() => {});
     }
   };
 
-  const onCanPlay = () => {
-    if (video.videoWidth > 0 && video.videoHeight > 0) {
-      videoReady = true;
-      tryPlay();
-    }
+  // Pause non-active videos after crossfade completes to keep CPU/GPU decode minimal
+  const settleInactiveVideos = () => {
+    (Object.keys(videos) as IsaacClipKey[]).forEach((k) => {
+      if (k !== currentKey && k !== previousKey && !videos[k].paused) {
+        videos[k].pause();
+      }
+    });
   };
 
   const onGesture = () => {
-    tryPlay();
+    if (disposed || prefersReducedMotion) return;
+    const v = videos[currentKey];
+    if (v.paused && readyMap[currentKey]) {
+      v.play().catch(() => {});
+    }
   };
 
-  video.addEventListener("loadeddata", onCanPlay);
-  video.addEventListener("canplay", onCanPlay);
   if (!prefersReducedMotion) {
     window.addEventListener("pointerdown", onGesture, { passive: true });
     window.addEventListener("wheel", onGesture, { passive: true });
     window.addEventListener("keydown", onGesture, { passive: true });
-    video.src = videoUrl;
-    video.load();
-    tryPlay();
+    videos.idle.play().catch(() => {});
   }
 
-  return {
-    video,
-    poster,
-    isVideoReady: () => !prefersReducedMotion && videoReady && video.readyState >= 2 && video.videoWidth > 0,
-    isPosterReady: () => posterReady && poster.naturalWidth > 0,
-    getDrawable: () => {
-      if (!prefersReducedMotion && videoReady && video.readyState >= 2 && video.videoWidth > 0) {
-        return video;
+  const triggerTurnAround = () => {
+    if (prefersReducedMotion || currentKey === "stepIn") return;
+    if (isClipReady("turn")) {
+      ambientTimer = 0;
+      startClip("turn", true);
+    }
+  };
+
+  const update = (
+    dt: number,
+    scrollSpeed: number,
+    onFloor: boolean,
+    steppingInto: boolean
+  ): ActiveVideoRenderState => {
+    const clampedDt = Math.min(0.05, Math.max(0.001, dt));
+
+    if (!prefersReducedMotion) {
+      // 1. Highest priority: Walk into the project when "Step inside" is triggered
+      if (steppingInto && !wasSteppingInto) {
+        wasSteppingInto = true;
+        if (isClipReady("stepIn")) {
+          startClip("stepIn", true);
+        }
+      } else if (!steppingInto && wasSteppingInto) {
+        wasSteppingInto = false;
+        ambientTimer = 0;
+        startClip("idle", true);
       }
-      if (posterReady && poster.naturalWidth > 0) {
-        return poster;
+
+      if (!steppingInto) {
+        // 2. Scroll-reactive walk state (with smooth coast-down hold so stepping between cards feels fluid)
+        if (scrollSpeed > 0.32) {
+          walkHoldTimer = 0.42;
+        } else {
+          walkHoldTimer = Math.max(0, walkHoldTimer - clampedDt);
+        }
+
+        const wantsWalk = walkHoldTimer > 0 && isClipReady("walk");
+
+        if (wantsWalk) {
+          ambientTimer = 0;
+          if (currentKey !== "walk") {
+            startClip("walk", false);
+          }
+          // Subtle playback rate coupling to scroll energy
+          videos.walk.playbackRate = THREE.MathUtils.clamp(0.95 + scrollSpeed * 0.14, 0.95, 1.35);
+        } else if (currentKey === "walk") {
+          videos.walk.playbackRate = 1.0;
+          startClip("idle", false);
+        } else if (currentKey === "look" || currentKey === "turn") {
+          // One-shot ambient clip: return cleanly to idle when it finishes
+          oneShotElapsed += clampedDt;
+          const v = videos[currentKey];
+          const dur = Number.isFinite(v.duration) && v.duration > 0.5 ? v.duration : 4.0;
+          if (v.ended || oneShotElapsed >= dur - 0.18) {
+            ambientTimer = 0;
+            startClip("idle", false);
+          }
+        } else if (currentKey === "idle" && onFloor) {
+          // 3. Ambient gallery variety: alternate idle card-glance -> wide look-around -> occasional 360 turn
+          ambientTimer += clampedDt;
+          if (ambientTimer >= 8.2) {
+            ambientTimer = 0;
+            ambientCycleCount += 1;
+            if (ambientCycleCount % 3 === 0 && isClipReady("turn")) {
+              startClip("turn", true);
+            } else if (isClipReady("look")) {
+              startClip("look", true);
+            }
+          }
+        }
       }
+
+      // Advance crossfade blend
+      if (blend < 1) {
+        blend = Math.min(1, blend + clampedDt / CROSSFADE_SEC);
+        if (blend >= 1) {
+          previousKey = null;
+          settleInactiveVideos();
+        }
+      }
+    }
+
+    const resolveDrawable = (k: IsaacClipKey | null): HTMLVideoElement | HTMLImageElement | null => {
+      if (!k) return null;
+      if (isClipReady(k)) return videos[k];
+      if (posterReady && poster.naturalWidth > 0) return poster;
       return null;
-    },
-    dispose: () => {
-      disposed = true;
-      video.removeEventListener("loadeddata", onCanPlay);
-      video.removeEventListener("canplay", onCanPlay);
-      window.removeEventListener("pointerdown", onGesture);
-      window.removeEventListener("wheel", onGesture);
-      window.removeEventListener("keydown", onGesture);
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
-    },
+    };
+
+    const currDraw = resolveDrawable(currentKey);
+    const prevDraw = previousKey && blend < 0.999 ? resolveDrawable(previousKey) : null;
+
+    return {
+      currentKey,
+      current: currDraw,
+      previousKey: prevDraw ? previousKey : null,
+      previous: prevDraw,
+      blend: prevDraw ? blend : 1,
+    };
+  };
+
+  const dispose = () => {
+    disposed = true;
+    window.removeEventListener("pointerdown", onGesture);
+    window.removeEventListener("wheel", onGesture);
+    window.removeEventListener("keydown", onGesture);
+    (Object.keys(videos) as IsaacClipKey[]).forEach((k) => {
+      const v = videos[k];
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    });
+  };
+
+  return {
+    poster,
+    videos,
+    isClipReady,
+    isPosterReady: () => posterReady && poster.naturalWidth > 0,
+    update,
+    triggerTurnAround,
+    dispose,
   };
 }
 
