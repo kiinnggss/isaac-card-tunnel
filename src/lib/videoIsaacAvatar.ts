@@ -43,11 +43,12 @@ export interface VideoIsaacRig {
   videos: Record<IsaacClipKey, HTMLVideoElement>;
   isClipReady: (key: IsaacClipKey) => boolean;
   isPosterReady: () => boolean;
-  /** Call every animation frame to advance the state machine and crossfade blend. */
+  /** Call every animation frame to advance the directional state machine and crossfade blend. */
   update: (
     dt: number,
-    scrollSpeed: number,
-    onFloor: boolean,
+    descentVel: number,
+    floorScrollSpeed: number,
+    descent: number,
     steppingInto: boolean
   ) => ActiveVideoRenderState;
   /** Trigger the 360-degree turn-around clip (e.g. when clicking Isaac). */
@@ -118,6 +119,8 @@ export function createVideoIsaacRig(
   };
 
   let walkHoldTimer = 0;
+  let walkBackHoldTimer = 0;
+  let walkingBackMode = false;
   let ambientTimer = 0;
   let ambientCycleCount = 0;
   let wasSteppingInto = false;
@@ -184,16 +187,21 @@ export function createVideoIsaacRig(
 
   const update = (
     dt: number,
-    scrollSpeed: number,
-    onFloor: boolean,
+    descentVel: number,
+    floorScrollSpeed: number,
+    descent: number,
     steppingInto: boolean
   ): ActiveVideoRenderState => {
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
+    const onFloor = descent >= 0.92;
 
     if (!prefersReducedMotion) {
       // 1. Highest priority: Walk into the project when "Step inside" is triggered
       if (steppingInto && !wasSteppingInto) {
         wasSteppingInto = true;
+        walkingBackMode = false;
+        walkHoldTimer = 0;
+        walkBackHoldTimer = 0;
         if (isClipReady("stepIn")) {
           startClip("stepIn", true);
         }
@@ -204,24 +212,52 @@ export function createVideoIsaacRig(
       }
 
       if (!steppingInto) {
-        // 2. Scroll-reactive walk state (with smooth coast-down hold so stepping between cards feels fluid)
-        if (scrollSpeed > 0.32) {
+        // 2. Directional entrance walk-in vs turn-around & walk-back
+        const scrollingBackOut = descent < 0.96 && descentVel < -0.02;
+        const scrollingForwardIn = descent < 0.94 && descentVel > 0.02;
+        const scrollingFloorCards = onFloor && floorScrollSpeed > 0.32;
+
+        if (scrollingBackOut) {
+          walkBackHoldTimer = 0.48;
+          walkHoldTimer = 0;
+        } else {
+          walkBackHoldTimer = Math.max(0, walkBackHoldTimer - clampedDt);
+        }
+
+        if (!scrollingBackOut && (scrollingForwardIn || scrollingFloorCards)) {
           walkHoldTimer = 0.42;
+          walkBackHoldTimer = 0;
         } else {
           walkHoldTimer = Math.max(0, walkHoldTimer - clampedDt);
         }
 
-        const wantsWalk = walkHoldTimer > 0 && isClipReady("walk");
+        const wantsWalkBack = walkBackHoldTimer > 0 && isClipReady("stepIn");
+        const wantsWalkForward = !wantsWalkBack && walkHoldTimer > 0 && isClipReady("walk");
 
-        if (wantsWalk) {
+        if (wantsWalkBack) {
           ambientTimer = 0;
+          if (!walkingBackMode || currentKey !== "stepIn") {
+            walkingBackMode = true;
+            startClip("stepIn", true);
+          }
+          // After the initial 0 -> 0.9s turn-around, smoothly loop the back-view walking stride (0.9s..3.05s)
+          const v = videos.stepIn;
+          v.playbackRate = THREE.MathUtils.clamp(1.0 + Math.abs(descentVel) * 0.45, 1.0, 1.45);
+          if (v.currentTime >= 3.05) {
+            v.currentTime = 0.92;
+          }
+        } else if (wantsWalkForward) {
+          ambientTimer = 0;
+          walkingBackMode = false;
           if (currentKey !== "walk") {
             startClip("walk", false);
           }
-          // Subtle playback rate coupling to scroll energy
-          videos.walk.playbackRate = THREE.MathUtils.clamp(0.95 + scrollSpeed * 0.14, 0.95, 1.35);
-        } else if (currentKey === "walk") {
+          const energy = onFloor ? floorScrollSpeed : Math.abs(descentVel) * 2.2;
+          videos.walk.playbackRate = THREE.MathUtils.clamp(0.95 + energy * 0.14, 0.95, 1.38);
+        } else if (currentKey === "walk" || (currentKey === "stepIn" && walkingBackMode)) {
+          walkingBackMode = false;
           videos.walk.playbackRate = 1.0;
+          videos.stepIn.playbackRate = 1.0;
           startClip("idle", false);
         } else if (currentKey === "look" || currentKey === "turn") {
           // One-shot ambient clip: return cleanly to idle when it finishes
@@ -233,7 +269,7 @@ export function createVideoIsaacRig(
             startClip("idle", false);
           }
         } else if (currentKey === "idle" && onFloor) {
-          // 3. Ambient gallery variety: alternate idle card-glance -> wide look-around -> occasional 360 turn
+          // 3. Standing in the middle showing the project: alternate card-glance -> gallery scan -> occasional 360 turn
           ambientTimer += clampedDt;
           if (ambientTimer >= 8.2) {
             ambientTimer = 0;

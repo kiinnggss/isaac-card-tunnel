@@ -419,12 +419,12 @@ export function ThreeTunnelCanvas({
         mat.color.setScalar(frame.wallTint);
       }
 
-      const scrollSpeed =
-        (Math.abs(state.continuousIndex - prevContinuous) + Math.abs(state.descent - prevDescent) * 2.2) / dt;
+      const descentVel = (state.descent - prevDescent) / dt;
+      const floorScrollSpeed = Math.abs(state.continuousIndex - prevContinuous) / dt;
       prevContinuous = state.continuousIndex;
       prevDescent = state.descent;
 
-      const rigState = videoRig.update(dt, scrollSpeed, state.descent >= 0.9, !!state.steppingInto);
+      const rigState = videoRig.update(dt, descentVel, floorScrollSpeed, state.descent, !!state.steppingInto);
       const currTex = resolveTex(rigState.currentKey);
       const prevTex = resolveTex(rigState.previousKey);
 
@@ -447,12 +447,17 @@ export function ThreeTunnelCanvas({
         prevPlane.visible = false;
       }
 
-      // Face camera horizontally while sneakers stay 100% locked to y=0
-      avatarGroup.rotation.y = Math.atan2(frame.camPos.x, frame.camPos.z);
+      // Position Isaac and his grounded contact shadow along his walk-in / walk-back path
+      avatarGroup.position.copy(frame.avatarPos);
+      avatarGroup.rotation.y = Math.atan2(
+        frame.camPos.x - frame.avatarPos.x,
+        frame.camPos.z - frame.avatarPos.z
+      );
+      contactMesh.position.set(frame.avatarPos.x - 0.04, 0.006, frame.avatarPos.z - 0.02);
       const warmTint = frame.liftAlpha * 0.055;
       currMat.color.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
       prevMat.color.copy(currMat.color);
-      contactMat.opacity = rigState.currentKey === "stepIn" ? 0.45 : 0.92;
+      contactMat.opacity = state.steppingInto ? 0.45 : 0.92;
 
       cardBounceLight.position.set(
         frame.spotPos.x * 0.72,

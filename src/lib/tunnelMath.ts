@@ -169,6 +169,7 @@ export interface TunnelFrame {
   spotRotX: number;
   spotScale: number;
   wallTint: number;
+  avatarPos: THREE.Vector3;
   avatarRotY: number;
   avatarLookYaw: number;
   avatarLookPitch: number;
@@ -189,6 +190,7 @@ export function createTunnelFrame(): TunnelFrame {
     spotRotX: 0,
     spotScale: 1,
     wallTint: 1,
+    avatarPos: new THREE.Vector3(),
     avatarRotY: 0.18,
     avatarLookYaw: 0,
     avatarLookPitch: 0,
@@ -245,6 +247,14 @@ export function computeTunnelFrame(
 
   // Dim the surrounding wall slightly on the floor so the lifted card pops
   out.wallTint = THREE.MathUtils.lerp(1.0, 0.72, liftAlpha);
+
+  // Walk Isaac in from the gallery entrance (-4.2, 0, -5.8) to center spotlight (0, 0, 0) as descent 0 -> 0.92
+  const walkInProgress = smoothstep(u / 0.92);
+  out.avatarPos.set(
+    THREE.MathUtils.lerp(-4.2, 0.0, walkInProgress),
+    0,
+    THREE.MathUtils.lerp(-5.8, 0.0, walkInProgress)
+  );
 
   out.avatarRotY = THREE.MathUtils.lerp(0.18, 0.28, floorWeight);
   out.avatarLookYaw = 0.24 + ptr.x * 0.18 - fractional * 0.34;

@@ -340,11 +340,13 @@ export function mountCanvas2DTunnel(
   const drawFloor = () => {
     // Draw the smooth radial spotlight canvas as a 10x10 3D plane (zero banding, zero near-plane floor gap)
     drawCard(floorNode, floorCanvas, FLOOR_RADIUS * 2, FLOOR_RADIUS * 2, 1, false, 1, false, 10);
-    // Subtle soft cast shadow falling toward the upper-left (away from the front-right spotlight)
+    // Subtle soft cast shadow moving with Isaac along his walk-in / walk-back floor path
+    const ax = frame.avatarPos.x;
+    const az = frame.avatarPos.z;
     const shadowAngle = Math.atan2(-0.55, -0.5);
-    fillCameraPolygon(floorRing(-0.2, -0.22, 0.72, 0.34, shadowAngle, 28), "rgba(0,0,0,0.08)");
-    fillCameraPolygon(floorRing(-0.14, -0.16, 0.52, 0.25, shadowAngle, 24), "rgba(0,0,0,0.11)");
-    fillCameraPolygon(floorRing(-0.08, -0.09, 0.34, 0.17, shadowAngle, 20), "rgba(0,0,0,0.15)");
+    fillCameraPolygon(floorRing(ax - 0.2, az - 0.22, 0.72, 0.34, shadowAngle, 28), "rgba(0,0,0,0.08)");
+    fillCameraPolygon(floorRing(ax - 0.14, az - 0.16, 0.52, 0.25, shadowAngle, 24), "rgba(0,0,0,0.11)");
+    fillCameraPolygon(floorRing(ax - 0.08, az - 0.09, 0.34, 0.17, shadowAngle, 20), "rgba(0,0,0,0.15)");
   };
 
   /**
@@ -494,14 +496,16 @@ export function mountCanvas2DTunnel(
     const dt = lastAvatarMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastAvatarMs) / 1000)) : 0.016;
     lastAvatarMs = nowMs;
     const state = getState();
-    const scrollSpeed =
-      (Math.abs(state.continuousIndex - prevContinuous) + Math.abs(state.descent - prevDescent) * 2.2) / dt;
+    const descentVel = (state.descent - prevDescent) / dt;
+    const floorScrollSpeed = Math.abs(state.continuousIndex - prevContinuous) / dt;
     prevContinuous = state.continuousIndex;
     prevDescent = state.descent;
 
-    const rigState = videoRig.update(dt, scrollSpeed, state.descent >= 0.9, !!state.steppingInto);
+    const rigState = videoRig.update(dt, descentVel, floorScrollSpeed, state.descent, !!state.steppingInto);
 
     if (rigState.current) {
+      feetWorld.copy(frame.avatarPos);
+      headWorld.set(frame.avatarPos.x, 1.92, frame.avatarPos.z);
       feetCam.copy(feetWorld).applyMatrix4(camera.matrixWorldInverse);
       headCam.copy(headWorld).applyMatrix4(camera.matrixWorldInverse);
       if (feetCam.z < -NEAR && headCam.z < -NEAR) {
@@ -519,7 +523,7 @@ export function mountCanvas2DTunnel(
         ctx.save();
         ctx.translate(footX, footY - visH * 0.008);
         ctx.scale(drawW * 0.34, Math.max(4, drawW * 0.085));
-        const shadowStrength = rigState.currentKey === "stepIn" ? 0.24 : 0.48;
+        const shadowStrength = state.steppingInto ? 0.24 : 0.48;
         const ao = ctx.createRadialGradient(0, 0, 0.08, 0, 0, 1.0);
         ao.addColorStop(0.0, `rgba(0,0,0,${shadowStrength})`);
         ao.addColorStop(0.55, `rgba(0,0,0,${shadowStrength * 0.45})`);
