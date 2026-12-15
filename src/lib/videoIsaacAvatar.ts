@@ -1,25 +1,54 @@
 import * as THREE from "three";
+import { gallerySound } from "./sound";
 
 /**
- * Pixel-aligned 416x1072 transparent VP9 WebM master loop of Isaac
+ * Pixel-aligned 416x1072 transparent VP9 WebM sprites of Isaac
  * (head top at y=32px, sneaker soles planted at y=1044px).
- * Single unbroken 12-second take: calm spotlight presence, card glance, and cuff check.
+ * Both clips share the exact same front-facing neutral keyframe at t = 0:
+ * - master: 12s seamless loop (calm stance + up-left card glance + cuff check)
+ * - lookRight: 4s one-shot (turns head & shoulders up-right when scrolling the opposite way)
  */
 export const VIDEO_AVATAR_ASPECT = 416 / 1072;
 export const VIDEO_HEAD_TOP_V = 32 / 1072;
 export const VIDEO_FEET_V = 1044 / 1072;
 export const VIDEO_VISIBLE_H_FRAC = VIDEO_FEET_V - VIDEO_HEAD_TOP_V;
 
-export const MASTER_VIDEO_URL = "./models/isaac-master.webm";
+export type IsaacClipKey = "master" | "lookRight";
+
+const CLIP_URLS: Record<IsaacClipKey, string> = {
+  master: "./models/isaac-master.webm",
+  lookRight: "./models/isaac-look-right.webm",
+};
+
+const CLIP_LOOPS: Record<IsaacClipKey, boolean> = {
+  master: true,
+  lookRight: false,
+};
+
+const CROSSFADE_SEC = 0.14;
+
+export interface ActiveVideoRenderState {
+  currentKey: IsaacClipKey;
+  current: HTMLVideoElement | HTMLImageElement | null;
+  previousKey: IsaacClipKey | null;
+  previous: HTMLVideoElement | HTMLImageElement | null;
+  blend: number;
+  prevOpacity: number;
+}
 
 export interface VideoIsaacRig {
   poster: HTMLImageElement;
-  video: HTMLVideoElement;
-  isVideoReady: () => boolean;
+  videos: Record<IsaacClipKey, HTMLVideoElement>;
+  isClipReady: (key: IsaacClipKey) => boolean;
   isPosterReady: () => boolean;
-  /** Returns the live master video once decoded, falling back to the poster image. */
-  getDrawable: () => HTMLVideoElement | HTMLImageElement | null;
+  /** Advance directional gaze: reverse scroll on the floor triggers lookRight, then returns cleanly to master. */
+  update: (dt: number, scrollVel: number, onFloor: boolean) => ActiveVideoRenderState;
   dispose: () => void;
+}
+
+function easeSmoothstep(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
 }
 
 export function createVideoIsaacRig(
@@ -35,39 +64,92 @@ export function createVideoIsaacRig(
   };
   poster.src = posterUrl;
 
-  let videoReady = false;
+  const readyMap: Record<IsaacClipKey, boolean> = {
+    master: false,
+    lookRight: false,
+  };
+
   let disposed = false;
+  let currentKey: IsaacClipKey = "master";
+  let previousKey: IsaacClipKey | null = null;
+  let blendRaw = 1;
+  let oneShotElapsed = 0;
+  let reverseCooldown = 0;
 
-  const video = document.createElement("video");
-  video.crossOrigin = "anonymous";
-  video.loop = true;
-  video.muted = true;
-  video.defaultMuted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  video.setAttribute("playsinline", "");
-  video.setAttribute("muted", "");
+  const makeVideo = (key: IsaacClipKey): HTMLVideoElement => {
+    const v = document.createElement("video");
+    v.crossOrigin = "anonymous";
+    v.loop = CLIP_LOOPS[key];
+    v.muted = true;
+    v.defaultMuted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.setAttribute("playsinline", "");
+    v.setAttribute("muted", "");
+    const onReady = () => {
+      if (v.videoWidth > 0 && v.videoHeight > 0) {
+        readyMap[key] = true;
+        if (key === currentKey && !prefersReducedMotion) {
+          v.play().catch(() => {});
+        }
+      }
+    };
+    v.addEventListener("loadeddata", onReady);
+    v.addEventListener("canplay", onReady);
+    if (!prefersReducedMotion) {
+      v.src = CLIP_URLS[key];
+      v.load();
+    }
+    return v;
+  };
 
-  const onReady = () => {
-    if (video.videoWidth > 0 && video.videoHeight > 0) {
-      videoReady = true;
-      if (!prefersReducedMotion) {
-        video.play().catch(() => {});
+  const videos: Record<IsaacClipKey, HTMLVideoElement> = {
+    master: makeVideo("master"),
+    lookRight: makeVideo("lookRight"),
+  };
+
+  const isClipReady = (key: IsaacClipKey): boolean => {
+    const v = videos[key];
+    return !prefersReducedMotion && readyMap[key] && v.readyState >= 2 && v.videoWidth > 0;
+  };
+
+  const isPosterReady = (): boolean => posterReady && poster.naturalWidth > 0;
+
+  const startClip = (nextKey: IsaacClipKey, startAtZero = true) => {
+    if (nextKey === currentKey && !startAtZero) return;
+    if (nextKey !== "master" && !isClipReady(nextKey)) return;
+
+    previousKey = currentKey === nextKey ? null : currentKey;
+    currentKey = nextKey;
+    blendRaw = previousKey ? 0 : 1;
+    oneShotElapsed = 0;
+
+    const v = videos[nextKey];
+    if (startAtZero) {
+      try {
+        v.currentTime = 0;
+      } catch {
+        // Ignore seek error before metadata
       }
     }
+    if (!prefersReducedMotion) {
+      v.play().catch(() => {});
+    }
   };
-  video.addEventListener("loadeddata", onReady);
-  video.addEventListener("canplay", onReady);
 
-  if (!prefersReducedMotion) {
-    video.src = MASTER_VIDEO_URL;
-    video.load();
-  }
+  const settleInactiveVideos = () => {
+    (Object.keys(videos) as IsaacClipKey[]).forEach((k) => {
+      if (k !== currentKey && k !== previousKey && !videos[k].paused) {
+        videos[k].pause();
+      }
+    });
+  };
 
   const onGesture = () => {
     if (disposed || prefersReducedMotion) return;
-    if (video.paused && videoReady) {
-      video.play().catch(() => {});
+    const v = videos[currentKey];
+    if (v.paused && readyMap[currentKey]) {
+      v.play().catch(() => {});
     }
   };
 
@@ -75,18 +157,59 @@ export function createVideoIsaacRig(
     window.addEventListener("pointerdown", onGesture, { passive: true });
     window.addEventListener("wheel", onGesture, { passive: true });
     window.addEventListener("keydown", onGesture, { passive: true });
-    video.play().catch(() => {});
+    videos.master.play().catch(() => {});
   }
 
-  const isVideoReady = (): boolean =>
-    !prefersReducedMotion && videoReady && video.readyState >= 2 && video.videoWidth > 0;
+  const update = (dt: number, scrollVel: number, onFloor: boolean): ActiveVideoRenderState => {
+    const clampedDt = Math.min(0.05, Math.max(0.001, dt));
+    reverseCooldown = Math.max(0, reverseCooldown - clampedDt);
 
-  const isPosterReady = (): boolean => posterReady && poster.naturalWidth > 0;
+    if (!prefersReducedMotion) {
+      if (currentKey === "master") {
+        // Scrolling to the opposite side (reverse/left on the floor) triggers Isaac's look-right take
+        if (onFloor && scrollVel < -0.25 && reverseCooldown <= 0 && isClipReady("lookRight")) {
+          reverseCooldown = 0.6;
+          gallerySound.playLookTurn();
+          startClip("lookRight", true);
+        }
+      } else if (currentKey === "lookRight") {
+        oneShotElapsed += clampedDt;
+        const v = videos.lookRight;
+        const dur = Number.isFinite(v.duration) && v.duration > 0.5 ? v.duration : 4.0;
+        if (v.ended || oneShotElapsed >= dur - 0.12) {
+          startClip("master", true);
+        }
+      }
 
-  const getDrawable = (): HTMLVideoElement | HTMLImageElement | null => {
-    if (isVideoReady()) return video;
-    if (isPosterReady()) return poster;
-    return null;
+      if (blendRaw < 1) {
+        blendRaw = Math.min(1, blendRaw + clampedDt / CROSSFADE_SEC);
+        if (blendRaw >= 1) {
+          previousKey = null;
+          settleInactiveVideos();
+        }
+      }
+    }
+
+    const resolveDrawable = (k: IsaacClipKey | null): HTMLVideoElement | HTMLImageElement | null => {
+      if (!k) return null;
+      if (isClipReady(k)) return videos[k];
+      if (isPosterReady()) return poster;
+      return null;
+    };
+
+    const currDraw = resolveDrawable(currentKey);
+    const prevDraw = previousKey && blendRaw < 0.999 ? resolveDrawable(previousKey) : null;
+    const blend = prevDraw ? easeSmoothstep(blendRaw) : 1;
+    const prevOpacity = prevDraw ? 1 - easeSmoothstep((blendRaw - 0.42) / 0.58) : 0;
+
+    return {
+      currentKey,
+      current: currDraw,
+      previousKey: prevDraw ? previousKey : null,
+      previous: prevDraw,
+      blend,
+      prevOpacity,
+    };
   };
 
   const dispose = () => {
@@ -94,17 +217,20 @@ export function createVideoIsaacRig(
     window.removeEventListener("pointerdown", onGesture);
     window.removeEventListener("wheel", onGesture);
     window.removeEventListener("keydown", onGesture);
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
+    (Object.keys(videos) as IsaacClipKey[]).forEach((k) => {
+      const v = videos[k];
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    });
   };
 
   return {
     poster,
-    video,
-    isVideoReady,
+    videos,
+    isClipReady,
     isPosterReady,
-    getDrawable,
+    update,
     dispose,
   };
 }

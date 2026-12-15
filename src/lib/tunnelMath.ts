@@ -42,7 +42,7 @@ export const MOBILE_KEYFRAMES: readonly CameraKeyframe[] = [
   { u: 0.0, pos: [-14.8, 5.0, 8.0], look: [-3.6, 4.4, -16.0], fov: 76 },
   { u: 0.35, pos: [-11.5, 4.6, 9.0], look: [1.5, 3.6, -12.8], fov: 70 },
   { u: 0.78, pos: [2.4, 5.5, 9.2], look: [-1.0, 1.4, -2.8], fov: 64 },
-  { u: 1.0, pos: [0.0, 1.66, 4.85], look: [0.0, 1.85, -4.5], fov: 58 },
+  { u: 1.0, pos: [0.0, 1.62, 4.45], look: [0.0, 1.86, -4.5], fov: 56 },
 ];
 
 export function smoothstep(t: number): number {
@@ -235,7 +235,7 @@ export function computeTunnelFrame(
   const liftAlpha = smoothstep((u - 0.8) / 0.2);
   const fractional = input.continuousIndex - Math.round(input.continuousIndex);
   out.liftAlpha = liftAlpha;
-  out.spotScale = isNarrow ? 0.72 : 1.0;
+  out.spotScale = isNarrow ? 0.86 : 1.0;
   const cardTargetX = isNarrow ? 0.0 : -1.98;
   const cardTargetY = 2.52;
   const cardTargetZ = isNarrow ? -2.2 : -3.45;

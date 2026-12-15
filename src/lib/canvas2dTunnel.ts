@@ -272,7 +272,7 @@ export function mountCanvas2DTunnel(
   const handleResize = () => {
     width = Math.max(1, container.clientWidth || window.innerWidth);
     height = Math.max(1, container.clientHeight || window.innerHeight);
-    dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    dpr = Math.min(window.devicePixelRatio || 1, 2.0);
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
   };
@@ -488,13 +488,17 @@ export function mountCanvas2DTunnel(
   const feetCam = new THREE.Vector3();
   const headCam = new THREE.Vector3();
   let lastAvatarMs = 0;
+  let prevContinuous = getState().continuousIndex;
   let stepInProgress = 0;
   let avatarHitRect: { x: number; y: number; w: number; h: number } | null = null;
 
-  const drawAvatar = (nowMs: number, lookYaw: number) => {
-    const drawable = videoRig.getDrawable();
+  const drawAvatar = (dt: number, nowMs: number, lookYaw: number) => {
+    const state = getState();
+    const floorScrollVel = (state.continuousIndex - prevContinuous) / dt;
+    prevContinuous = state.continuousIndex;
+    const rigState = videoRig.update(dt, floorScrollVel, state.descent >= 0.92);
 
-    if (drawable) {
+    if (rigState.current) {
       feetWorld.copy(frame.avatarPos);
       headWorld.set(frame.avatarPos.x, 1.92, frame.avatarPos.z);
       feetCam.copy(feetWorld).applyMatrix4(camera.matrixWorldInverse);
@@ -524,8 +528,13 @@ export function mountCanvas2DTunnel(
         ctx.fill();
         ctx.restore();
 
+        if (rigState.previous && rigState.prevOpacity > 0.005) {
+          ctx.globalAlpha = rigState.prevOpacity;
+          ctx.drawImage(rigState.previous, originX, originY, drawW, drawH);
+        }
+        ctx.globalAlpha = rigState.blend;
+        ctx.drawImage(rigState.current, originX, originY, drawW, drawH);
         ctx.globalAlpha = 1;
-        ctx.drawImage(drawable, originX, originY, drawW, drawH);
         return;
       }
     }
@@ -750,7 +759,7 @@ export function mountCanvas2DTunnel(
       }
     }
 
-    drawAvatar(nowMs, frame.avatarLookYaw);
+    drawAvatar(dt, nowMs, frame.avatarLookYaw);
     hitPolys = nextHits;
   };
   rafId = window.requestAnimationFrame(render);

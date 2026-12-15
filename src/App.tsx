@@ -61,7 +61,18 @@ export default function App() {
   const modalOpen = indexOpen || dossierProject !== null;
 
   useEffect(() => {
+    const unlock = () => {
+      if (gallerySound.unlockOnGesture()) {
+        setSoundOn(true);
+      }
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("wheel", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
     return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("wheel", unlock);
+      window.removeEventListener("keydown", unlock);
       if (stepTimerRef.current !== null) window.clearTimeout(stepTimerRef.current);
     };
   }, []);
@@ -93,6 +104,7 @@ export default function App() {
         const next = prefersReducedMotion ? target : current + diff * 0.11;
         currentProgressRef.current = next;
         setRenderProgress(next);
+        gallerySound.updateMotion(Math.min(1, Math.abs(diff) * 1.4), clamp(next / CRANE_END, 0, 1));
 
         if (next >= CRANE_END - 0.15) {
           const idx = clamp(Math.round(next - CRANE_END), 0, TUNNEL_PROJECTS.length - 1);
@@ -104,6 +116,9 @@ export default function App() {
       } else if (current !== target) {
         currentProgressRef.current = target;
         setRenderProgress(target);
+        gallerySound.updateMotion(0, clamp(target / CRANE_END, 0, 1));
+      } else {
+        gallerySound.updateMotion(0, clamp(current / CRANE_END, 0, 1));
       }
 
       rafId = window.requestAnimationFrame(tick);
