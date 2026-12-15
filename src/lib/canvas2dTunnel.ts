@@ -488,17 +488,13 @@ export function mountCanvas2DTunnel(
   const feetCam = new THREE.Vector3();
   const headCam = new THREE.Vector3();
   let lastAvatarMs = 0;
-  let prevContinuous = getState().continuousIndex;
   let stepInProgress = 0;
   let avatarHitRect: { x: number; y: number; w: number; h: number } | null = null;
 
-  const drawAvatar = (dt: number, nowMs: number, lookYaw: number) => {
-    const state = getState();
-    const floorScrollVel = (state.continuousIndex - prevContinuous) / dt;
-    prevContinuous = state.continuousIndex;
-    const rigState = videoRig.update(dt, floorScrollVel, state.descent >= 0.92);
+  const drawAvatar = (nowMs: number, lookYaw: number) => {
+    const drawable = videoRig.getDrawable();
 
-    if (rigState.current) {
+    if (drawable) {
       feetWorld.copy(frame.avatarPos);
       headWorld.set(frame.avatarPos.x, 1.92, frame.avatarPos.z);
       feetCam.copy(feetWorld).applyMatrix4(camera.matrixWorldInverse);
@@ -528,13 +524,8 @@ export function mountCanvas2DTunnel(
         ctx.fill();
         ctx.restore();
 
-        if (rigState.previous && rigState.prevOpacity > 0.005) {
-          ctx.globalAlpha = rigState.prevOpacity;
-          ctx.drawImage(rigState.previous, originX, originY, drawW, drawH);
-        }
-        ctx.globalAlpha = rigState.blend;
-        ctx.drawImage(rigState.current, originX, originY, drawW, drawH);
         ctx.globalAlpha = 1;
+        ctx.drawImage(drawable, originX, originY, drawW, drawH);
         return;
       }
     }
@@ -759,7 +750,7 @@ export function mountCanvas2DTunnel(
       }
     }
 
-    drawAvatar(dt, nowMs, frame.avatarLookYaw);
+    drawAvatar(nowMs, frame.avatarLookYaw);
     hitPolys = nextHits;
   };
   rafId = window.requestAnimationFrame(render);
