@@ -38,6 +38,14 @@ const WALK_STOP_END = 3.92;
 const BACK_WALK_LOOP_START = 2.18;
 const BACK_WALK_LOOP_END = 3.58;
 
+// - isaac-turn-around.webm: 2.60..3.92s is a full rear-view -> front-view 180-deg turn back to t=0 neutral
+const TURN_BACK_START = 2.6;
+const TURN_BACK_END = 3.92;
+
+// Center-aisle walk active range (matches tunnelMath.ts walkInProgress)
+const WALK_DESCENT_MIN = 0.32;
+const WALK_DESCENT_MAX = 0.92;
+
 // Crisp smoothstep crossfade (short enough to avoid double-exposure ghosting)
 const CROSSFADE_SEC = 0.16;
 
@@ -142,6 +150,7 @@ export function createVideoIsaacRig(
   let walkHoldTimer = 0;
   let walkBackHoldTimer = 0;
   let walkingBackMode = false;
+  let turningBackToFront = false;
   let walkDecelerating = false;
   let ambientTimer = 0;
   let pendingLook = false;
@@ -155,8 +164,8 @@ export function createVideoIsaacRig(
     return !prefersReducedMotion && readyMap[key] && v.readyState >= 2 && v.videoWidth > 0;
   };
 
-  const startClip = (nextKey: IsaacClipKey, startAtZero = true) => {
-    if (nextKey === currentKey && !startAtZero) return;
+  const startClip = (nextKey: IsaacClipKey, startAtZero = true, startTimeSec?: number) => {
+    if (nextKey === currentKey && !startAtZero && startTimeSec === undefined) return;
     if (nextKey !== "idle" && !isClipReady(nextKey)) return;
 
     previousKey = currentKey === nextKey ? null : currentKey;
@@ -166,7 +175,13 @@ export function createVideoIsaacRig(
 
     const v = videos[nextKey];
     v.playbackRate = 1.0;
-    if (startAtZero) {
+    if (startTimeSec !== undefined) {
+      try {
+        v.currentTime = startTimeSec;
+      } catch {
+        // Ignore seek error before metadata
+      }
+    } else if (startAtZero) {
       try {
         v.currentTime = 0;
       } catch {
@@ -209,6 +224,7 @@ export function createVideoIsaacRig(
       pendingLook = false;
       projectSettleTimer = -1;
       walkDecelerating = false;
+      turningBackToFront = false;
       startClip("turn", true);
     }
   };
@@ -259,6 +275,7 @@ export function createVideoIsaacRig(
       if (steppingInto && !wasSteppingInto) {
         wasSteppingInto = true;
         walkingBackMode = false;
+        turningBackToFront = false;
         walkDecelerating = false;
         walkHoldTimer = 0;
         walkBackHoldTimer = 0;
@@ -282,19 +299,20 @@ export function createVideoIsaacRig(
           v.currentTime = BACK_WALK_LOOP_START;
         }
       } else {
-        // 2. Entrance walk-in vs reverse-scroll walk-back (ONLY while traversing the tunnel, never on the floor)
-        const scrollingBackOut = descent < 0.95 && smoothDescentVel < -0.025;
-        const scrollingForwardIn = descent < 0.92 && smoothDescentVel > 0.025;
+        // 2. Center-aisle walk-in vs reverse-scroll walk-back (ONLY while Isaac is actually moving along the aisle)
+        const inAisle = descent >= WALK_DESCENT_MIN && descent <= WALK_DESCENT_MAX + 0.03;
+        const scrollingBackOut = inAisle && smoothDescentVel < -0.025;
+        const scrollingForwardIn = inAisle && descent < WALK_DESCENT_MAX && smoothDescentVel > 0.025;
 
         if (scrollingBackOut) {
-          walkBackHoldTimer = 0.36;
+          walkBackHoldTimer = 0.34;
           walkHoldTimer = 0;
         } else {
           walkBackHoldTimer = Math.max(0, walkBackHoldTimer - clampedDt);
         }
 
         if (!scrollingBackOut && scrollingForwardIn) {
-          walkHoldTimer = 0.32;
+          walkHoldTimer = 0.3;
           walkBackHoldTimer = 0;
         } else {
           walkHoldTimer = Math.max(0, walkHoldTimer - clampedDt);
@@ -307,6 +325,7 @@ export function createVideoIsaacRig(
           ambientTimer = 0;
           pendingLook = false;
           walkDecelerating = false;
+          turningBackToFront = false;
           if (!walkingBackMode || currentKey !== "stepIn") {
             walkingBackMode = true;
             startClip("stepIn", true);
@@ -320,6 +339,7 @@ export function createVideoIsaacRig(
           ambientTimer = 0;
           pendingLook = false;
           walkingBackMode = false;
+          turningBackToFront = false;
           walkDecelerating = false;
           if (currentKey !== "walk") {
             startClip("walk", true);
@@ -348,16 +368,32 @@ export function createVideoIsaacRig(
             startClip("idle", true);
           }
         } else if (currentKey === "stepIn" && walkingBackMode) {
+          // Physically turn 180 deg back to front using isaac-turn-around.webm (2.60s -> 3.92s) instead of snapping back-to-front
           walkingBackMode = false;
-          startClip("idle", true);
+          const backTime = videos.stepIn.currentTime;
+          if (backTime >= 1.1 && isClipReady("turn")) {
+            turningBackToFront = true;
+            startClip("turn", false, TURN_BACK_START);
+            videos.turn.playbackRate = 1.12;
+          } else {
+            startClip("idle", true);
+          }
         } else if (currentKey === "look" || currentKey === "turn") {
-          // One-shot clip: return cleanly to neutral idle (t = 0) at the exact end pose
+          // One-shot clip (or rear-to-front turn recovery): return cleanly to neutral idle (t = 0)
           oneShotElapsed += clampedDt;
           const v = videos[currentKey];
-          const dur = Number.isFinite(v.duration) && v.duration > 0.5 ? v.duration : 4.0;
-          if (v.ended || oneShotElapsed >= dur - 0.12) {
-            ambientTimer = 0;
-            startClip("idle", true);
+          if (currentKey === "turn" && turningBackToFront) {
+            if (v.ended || v.currentTime >= TURN_BACK_END || oneShotElapsed >= 1.45) {
+              turningBackToFront = false;
+              ambientTimer = 0;
+              startClip("idle", true);
+            }
+          } else {
+            const dur = Number.isFinite(v.duration) && v.duration > 0.5 ? v.duration : 4.0;
+            if (v.ended || oneShotElapsed >= dur - 0.12) {
+              ambientTimer = 0;
+              startClip("idle", true);
+            }
           }
         } else if (currentKey === "idle" && onFloor) {
           // 3. Composed presence on the spotlight: react promptly to new projects, or take a calm glance at neutral seams
