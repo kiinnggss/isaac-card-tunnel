@@ -366,8 +366,8 @@ export function ThreeTunnelCanvas({
     const clock = new THREE.Clock();
     const frame = createTunnelFrame();
     let lastActiveTexIndex = -1;
-    let prevContinuous = stateRef.current.continuousIndex;
     let prevDescent = stateRef.current.descent;
+    let stepInProgress = 0;
     let posterUploaded = false;
 
     const resolveTex = (key: IsaacClipKey | null): THREE.Texture | null => {
@@ -388,9 +388,14 @@ export function ThreeTunnelCanvas({
       const dt = Math.min(0.05, Math.max(0.001, clock.getDelta()));
 
       const state = stateRef.current;
+      if (state.steppingInto) {
+        stepInProgress = Math.min(1, stepInProgress + dt / 1.85);
+      } else {
+        stepInProgress = Math.max(0, stepInProgress - dt / 0.35);
+      }
       const w = Math.max(1, container.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || window.innerHeight);
-      computeTunnelFrame(state, w, h, frame);
+      computeTunnelFrame({ ...state, stepInProgress }, w, h, frame);
 
       if (Math.abs(camera.fov - frame.fov) > 0.05) {
         camera.fov = frame.fov;
@@ -420,11 +425,9 @@ export function ThreeTunnelCanvas({
       }
 
       const descentVel = (state.descent - prevDescent) / dt;
-      const floorScrollSpeed = Math.abs(state.continuousIndex - prevContinuous) / dt;
-      prevContinuous = state.continuousIndex;
       prevDescent = state.descent;
 
-      const rigState = videoRig.update(dt, descentVel, floorScrollSpeed, state.descent, !!state.steppingInto);
+      const rigState = videoRig.update(dt, descentVel, state.descent, state.activeIndex, !!state.steppingInto);
       const currTex = resolveTex(rigState.currentKey);
       const prevTex = resolveTex(rigState.previousKey);
 
@@ -436,18 +439,18 @@ export function ThreeTunnelCanvas({
         currMat.opacity = rigState.blend;
         currPlane.visible = true;
       }
-      if (prevTex && rigState.blend < 0.999) {
+      if (prevTex && rigState.prevOpacity > 0.005) {
         if (prevMat.map !== prevTex) {
           prevMat.map = prevTex;
           prevMat.needsUpdate = true;
         }
-        prevMat.opacity = 1 - rigState.blend;
+        prevMat.opacity = rigState.prevOpacity;
         prevPlane.visible = true;
       } else {
         prevPlane.visible = false;
       }
 
-      // Position Isaac and his grounded contact shadow along his walk-in / walk-back path
+      // Position Isaac and his grounded contact shadow along his walk-in / walk-back / step-inside path
       avatarGroup.position.copy(frame.avatarPos);
       avatarGroup.rotation.y = Math.atan2(
         frame.camPos.x - frame.avatarPos.x,
@@ -457,7 +460,7 @@ export function ThreeTunnelCanvas({
       const warmTint = frame.liftAlpha * 0.055;
       currMat.color.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
       prevMat.color.copy(currMat.color);
-      contactMat.opacity = state.steppingInto ? 0.45 : 0.92;
+      contactMat.opacity = THREE.MathUtils.lerp(0.92, 0.38, stepInProgress);
 
       cardBounceLight.position.set(
         frame.spotPos.x * 0.72,

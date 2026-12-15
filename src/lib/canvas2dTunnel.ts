@@ -488,20 +488,16 @@ export function mountCanvas2DTunnel(
   const feetCam = new THREE.Vector3();
   const headCam = new THREE.Vector3();
   let lastAvatarMs = 0;
-  let prevContinuous = getState().continuousIndex;
   let prevDescent = getState().descent;
+  let stepInProgress = 0;
   let avatarHitRect: { x: number; y: number; w: number; h: number } | null = null;
 
-  const drawAvatar = (nowMs: number, lookYaw: number) => {
-    const dt = lastAvatarMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastAvatarMs) / 1000)) : 0.016;
-    lastAvatarMs = nowMs;
+  const drawAvatar = (dt: number, nowMs: number, lookYaw: number) => {
     const state = getState();
     const descentVel = (state.descent - prevDescent) / dt;
-    const floorScrollSpeed = Math.abs(state.continuousIndex - prevContinuous) / dt;
-    prevContinuous = state.continuousIndex;
     prevDescent = state.descent;
 
-    const rigState = videoRig.update(dt, descentVel, floorScrollSpeed, state.descent, !!state.steppingInto);
+    const rigState = videoRig.update(dt, descentVel, state.descent, state.activeIndex, !!state.steppingInto);
 
     if (rigState.current) {
       feetWorld.copy(frame.avatarPos);
@@ -523,7 +519,7 @@ export function mountCanvas2DTunnel(
         ctx.save();
         ctx.translate(footX, footY - visH * 0.008);
         ctx.scale(drawW * 0.34, Math.max(4, drawW * 0.085));
-        const shadowStrength = state.steppingInto ? 0.24 : 0.48;
+        const shadowStrength = THREE.MathUtils.lerp(0.48, 0.22, stepInProgress);
         const ao = ctx.createRadialGradient(0, 0, 0.08, 0, 0, 1.0);
         ao.addColorStop(0.0, `rgba(0,0,0,${shadowStrength})`);
         ao.addColorStop(0.55, `rgba(0,0,0,${shadowStrength * 0.45})`);
@@ -534,8 +530,8 @@ export function mountCanvas2DTunnel(
         ctx.fill();
         ctx.restore();
 
-        if (rigState.previous && rigState.blend < 0.999) {
-          ctx.globalAlpha = 1 - rigState.blend;
+        if (rigState.previous && rigState.prevOpacity > 0.005) {
+          ctx.globalAlpha = rigState.prevOpacity;
           ctx.drawImage(rigState.previous, originX, originY, drawW, drawH);
         }
         ctx.globalAlpha = rigState.blend;
@@ -677,8 +673,15 @@ export function mountCanvas2DTunnel(
 
   const render = (nowMs: number) => {
     rafId = window.requestAnimationFrame(render);
+    const dt = lastAvatarMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastAvatarMs) / 1000)) : 0.016;
+    lastAvatarMs = nowMs;
     const state = getState();
-    computeTunnelFrame(state, width, height, frame);
+    if (state.steppingInto) {
+      stepInProgress = Math.min(1, stepInProgress + dt / 1.85);
+    } else {
+      stepInProgress = Math.max(0, stepInProgress - dt / 0.35);
+    }
+    computeTunnelFrame({ ...state, stepInProgress }, width, height, frame);
 
     camera.fov = frame.fov;
     camera.aspect = width / height;
@@ -759,7 +762,7 @@ export function mountCanvas2DTunnel(
       }
     }
 
-    drawAvatar(nowMs, frame.avatarLookYaw);
+    drawAvatar(dt, nowMs, frame.avatarLookYaw);
     hitPolys = nextHits;
   };
   rafId = window.requestAnimationFrame(render);

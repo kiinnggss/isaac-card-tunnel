@@ -3,6 +3,7 @@ import * as THREE from "three";
 /**
  * Pixel-aligned 416x1072 transparent VP9 WebM video sprites of Isaac
  * (head top at y=32px, sneaker soles planted at y=1044px).
+ * All five clips share the same front-facing neutral keyframe at t = 0.
  */
 export const VIDEO_AVATAR_ASPECT = 416 / 1072;
 export const VIDEO_HEAD_TOP_V = 32 / 1072;
@@ -22,20 +23,33 @@ const CLIP_URLS: Record<IsaacClipKey, string> = {
 const CLIP_LOOPS: Record<IsaacClipKey, boolean> = {
   idle: true,
   look: false,
-  walk: true,
+  walk: false,
   turn: false,
   stepIn: false,
 };
 
-const CROSSFADE_SEC = 0.28;
+// Frame-matched stride loop seams measured from 5fps contact sheets:
+// - isaac-walk.webm: 0.0..1.78s start walking, 1.78..3.38s matched 2-step cycle, 3.38..3.95s deceleration to neutral
+const WALK_LOOP_START = 1.78;
+const WALK_LOOP_END = 3.38;
+const WALK_STOP_END = 3.92;
+
+// - isaac-step-inside.webm: 0.0..1.55s 180-deg turn, 2.18..3.58s matched full-back 2-step stride
+const BACK_WALK_LOOP_START = 2.18;
+const BACK_WALK_LOOP_END = 3.58;
+
+// Crisp smoothstep crossfade (short enough to avoid double-exposure ghosting)
+const CROSSFADE_SEC = 0.16;
 
 export interface ActiveVideoRenderState {
   currentKey: IsaacClipKey;
   current: HTMLVideoElement | HTMLImageElement | null;
   previousKey: IsaacClipKey | null;
   previous: HTMLVideoElement | HTMLImageElement | null;
-  /** 0..1 blend toward current (1 = fully current) */
+  /** 0..1 eased blend toward current (1 = fully current) */
   blend: number;
+  /** Opacity for the outgoing plane (stays high early in blend to prevent see-through flash) */
+  prevOpacity: number;
 }
 
 export interface VideoIsaacRig {
@@ -43,17 +57,22 @@ export interface VideoIsaacRig {
   videos: Record<IsaacClipKey, HTMLVideoElement>;
   isClipReady: (key: IsaacClipKey) => boolean;
   isPosterReady: () => boolean;
-  /** Call every animation frame to advance the directional state machine and crossfade blend. */
+  /** Call every animation frame to advance the directed state machine and crossfade blend. */
   update: (
     dt: number,
     descentVel: number,
-    floorScrollSpeed: number,
     descent: number,
+    activeIndex: number,
     steppingInto: boolean
   ) => ActiveVideoRenderState;
-  /** Trigger the 360-degree turn-around clip (e.g. when clicking Isaac). */
+  /** Trigger the 360-degree turn-around clip (when clicking Isaac directly). */
   triggerTurnAround: () => void;
   dispose: () => void;
+}
+
+function easeSmoothstep(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
 }
 
 export function createVideoIsaacRig(
@@ -108,7 +127,7 @@ export function createVideoIsaacRig(
 
   let currentKey: IsaacClipKey = "idle";
   let previousKey: IsaacClipKey | null = null;
-  let blend = 1;
+  let blendRaw = 1;
 
   const videos: Record<IsaacClipKey, HTMLVideoElement> = {
     idle: makeVideo("idle"),
@@ -118,11 +137,16 @@ export function createVideoIsaacRig(
     stepIn: makeVideo("stepIn"),
   };
 
+  // Motion smoothing & choreography state
+  let smoothDescentVel = 0;
   let walkHoldTimer = 0;
   let walkBackHoldTimer = 0;
   let walkingBackMode = false;
+  let walkDecelerating = false;
   let ambientTimer = 0;
-  let ambientCycleCount = 0;
+  let pendingLook = false;
+  let projectSettleTimer = -1;
+  let lastSeenActiveIndex = -1;
   let wasSteppingInto = false;
   let oneShotElapsed = 0;
 
@@ -131,17 +155,18 @@ export function createVideoIsaacRig(
     return !prefersReducedMotion && readyMap[key] && v.readyState >= 2 && v.videoWidth > 0;
   };
 
-  const startClip = (nextKey: IsaacClipKey, restart = false) => {
-    if (nextKey === currentKey && !restart) return;
+  const startClip = (nextKey: IsaacClipKey, startAtZero = true) => {
+    if (nextKey === currentKey && !startAtZero) return;
     if (nextKey !== "idle" && !isClipReady(nextKey)) return;
 
-    previousKey = currentKey;
+    previousKey = currentKey === nextKey ? null : currentKey;
     currentKey = nextKey;
-    blend = 0;
+    blendRaw = previousKey ? 0 : 1;
     oneShotElapsed = 0;
 
     const v = videos[nextKey];
-    if (restart || !CLIP_LOOPS[nextKey]) {
+    v.playbackRate = 1.0;
+    if (startAtZero) {
       try {
         v.currentTime = 0;
       } catch {
@@ -181,51 +206,95 @@ export function createVideoIsaacRig(
     if (prefersReducedMotion || currentKey === "stepIn") return;
     if (isClipReady("turn")) {
       ambientTimer = 0;
+      pendingLook = false;
+      projectSettleTimer = -1;
+      walkDecelerating = false;
       startClip("turn", true);
     }
+  };
+
+  const isIdleAtNeutralSeam = (): boolean => {
+    const t = videos.idle.currentTime;
+    return t <= 1.05 || t >= 6.65;
   };
 
   const update = (
     dt: number,
     descentVel: number,
-    floorScrollSpeed: number,
     descent: number,
+    activeIndex: number,
     steppingInto: boolean
   ): ActiveVideoRenderState => {
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
     const onFloor = descent >= 0.92;
 
+    // Smooth descent velocity to avoid spring-tail micro-stutters
+    const alpha = 1 - Math.exp(-clampedDt * 12);
+    smoothDescentVel += (descentVel - smoothDescentVel) * alpha;
+
     if (!prefersReducedMotion) {
-      // 1. Highest priority: Walk into the project when "Step inside" is triggered
+      // Track project switches on the floor so Isaac reacts by inspecting the newly lifted card
+      if (lastSeenActiveIndex === -1) {
+        lastSeenActiveIndex = activeIndex;
+      } else if (activeIndex !== lastSeenActiveIndex) {
+        lastSeenActiveIndex = activeIndex;
+        if (onFloor && !steppingInto) {
+          // Wait briefly for rapid wheel scrolling to settle on a project before triggering the inspection glance
+          projectSettleTimer = 0.34;
+          ambientTimer = 0;
+        }
+      }
+
+      if (projectSettleTimer >= 0) {
+        projectSettleTimer -= clampedDt;
+        if (projectSettleTimer < 0) {
+          projectSettleTimer = -1;
+          if (onFloor && !steppingInto && currentKey === "idle") {
+            pendingLook = true;
+          }
+        }
+      }
+
+      // 1. Highest priority: "Step inside" turns Isaac 180 deg and walks him toward the lifted project card
       if (steppingInto && !wasSteppingInto) {
         wasSteppingInto = true;
         walkingBackMode = false;
+        walkDecelerating = false;
         walkHoldTimer = 0;
         walkBackHoldTimer = 0;
+        pendingLook = false;
+        projectSettleTimer = -1;
         if (isClipReady("stepIn")) {
           startClip("stepIn", true);
         }
       } else if (!steppingInto && wasSteppingInto) {
         wasSteppingInto = false;
         ambientTimer = 0;
+        pendingLook = false;
         startClip("idle", true);
       }
 
-      if (!steppingInto) {
-        // 2. Directional entrance walk-in vs turn-around & walk-back
-        const scrollingBackOut = descent < 0.96 && descentVel < -0.02;
-        const scrollingForwardIn = descent < 0.94 && descentVel > 0.02;
-        const scrollingFloorCards = onFloor && floorScrollSpeed > 0.32;
+      if (steppingInto) {
+        // Keep the back-walk stride cycling cleanly if the user lingers before modal opens
+        const v = videos.stepIn;
+        v.playbackRate = 1.08;
+        if (v.currentTime >= BACK_WALK_LOOP_END) {
+          v.currentTime = BACK_WALK_LOOP_START;
+        }
+      } else {
+        // 2. Entrance walk-in vs reverse-scroll walk-back (ONLY while traversing the tunnel, never on the floor)
+        const scrollingBackOut = descent < 0.95 && smoothDescentVel < -0.025;
+        const scrollingForwardIn = descent < 0.92 && smoothDescentVel > 0.025;
 
         if (scrollingBackOut) {
-          walkBackHoldTimer = 0.48;
+          walkBackHoldTimer = 0.36;
           walkHoldTimer = 0;
         } else {
           walkBackHoldTimer = Math.max(0, walkBackHoldTimer - clampedDt);
         }
 
-        if (!scrollingBackOut && (scrollingForwardIn || scrollingFloorCards)) {
-          walkHoldTimer = 0.42;
+        if (!scrollingBackOut && scrollingForwardIn) {
+          walkHoldTimer = 0.32;
           walkBackHoldTimer = 0;
         } else {
           walkHoldTimer = Math.max(0, walkHoldTimer - clampedDt);
@@ -236,57 +305,78 @@ export function createVideoIsaacRig(
 
         if (wantsWalkBack) {
           ambientTimer = 0;
+          pendingLook = false;
+          walkDecelerating = false;
           if (!walkingBackMode || currentKey !== "stepIn") {
             walkingBackMode = true;
             startClip("stepIn", true);
           }
-          // After the initial 0 -> 0.9s turn-around, smoothly loop the back-view walking stride (0.9s..3.05s)
           const v = videos.stepIn;
-          v.playbackRate = THREE.MathUtils.clamp(1.0 + Math.abs(descentVel) * 0.45, 1.0, 1.45);
-          if (v.currentTime >= 3.05) {
-            v.currentTime = 0.92;
+          v.playbackRate = THREE.MathUtils.clamp(1.0 + Math.abs(smoothDescentVel) * 0.42, 1.0, 1.42);
+          if (v.currentTime >= BACK_WALK_LOOP_END) {
+            v.currentTime = BACK_WALK_LOOP_START;
           }
         } else if (wantsWalkForward) {
           ambientTimer = 0;
+          pendingLook = false;
           walkingBackMode = false;
+          walkDecelerating = false;
           if (currentKey !== "walk") {
-            startClip("walk", false);
+            startClip("walk", true);
           }
-          const energy = onFloor ? floorScrollSpeed : Math.abs(descentVel) * 2.2;
-          videos.walk.playbackRate = THREE.MathUtils.clamp(0.95 + energy * 0.14, 0.95, 1.38);
-        } else if (currentKey === "walk" || (currentKey === "stepIn" && walkingBackMode)) {
+          const v = videos.walk;
+          v.playbackRate = THREE.MathUtils.clamp(1.0 + Math.abs(smoothDescentVel) * 0.45, 1.0, 1.42);
+          if (v.currentTime >= WALK_LOOP_END) {
+            v.currentTime = WALK_LOOP_START;
+          }
+        } else if (currentKey === "walk") {
+          // Finish the walk clip's natural deceleration tail (3.38s..3.92s) so Isaac plants his feet before idling
+          const v = videos.walk;
+          v.playbackRate = 1.15;
+          if (!walkDecelerating) {
+            walkDecelerating = true;
+            if (v.currentTime < WALK_LOOP_END - 0.15) {
+              try {
+                v.currentTime = WALK_LOOP_END;
+              } catch {
+                // Ignore seek error
+              }
+            }
+          }
+          if (v.ended || v.currentTime >= WALK_STOP_END) {
+            walkDecelerating = false;
+            startClip("idle", true);
+          }
+        } else if (currentKey === "stepIn" && walkingBackMode) {
           walkingBackMode = false;
-          videos.walk.playbackRate = 1.0;
-          videos.stepIn.playbackRate = 1.0;
-          startClip("idle", false);
+          startClip("idle", true);
         } else if (currentKey === "look" || currentKey === "turn") {
-          // One-shot ambient clip: return cleanly to idle when it finishes
+          // One-shot clip: return cleanly to neutral idle (t = 0) at the exact end pose
           oneShotElapsed += clampedDt;
           const v = videos[currentKey];
           const dur = Number.isFinite(v.duration) && v.duration > 0.5 ? v.duration : 4.0;
-          if (v.ended || oneShotElapsed >= dur - 0.18) {
+          if (v.ended || oneShotElapsed >= dur - 0.12) {
             ambientTimer = 0;
-            startClip("idle", false);
+            startClip("idle", true);
           }
         } else if (currentKey === "idle" && onFloor) {
-          // 3. Standing in the middle showing the project: alternate card-glance -> gallery scan -> occasional 360 turn
+          // 3. Composed presence on the spotlight: react promptly to new projects, or take a calm glance at neutral seams
           ambientTimer += clampedDt;
-          if (ambientTimer >= 8.2) {
+          if (pendingLook && isClipReady("look")) {
+            pendingLook = false;
             ambientTimer = 0;
-            ambientCycleCount += 1;
-            if (ambientCycleCount % 3 === 0 && isClipReady("turn")) {
-              startClip("turn", true);
-            } else if (isClipReady("look")) {
-              startClip("look", true);
-            }
+            startClip("look", true);
+          } else if (ambientTimer >= 15.5 && isClipReady("look") && isIdleAtNeutralSeam()) {
+            ambientTimer = 0;
+            startClip("look", true);
           }
         }
       }
 
       // Advance crossfade blend
-      if (blend < 1) {
-        blend = Math.min(1, blend + clampedDt / CROSSFADE_SEC);
-        if (blend >= 1) {
+      if (blendRaw < 1) {
+        blendRaw = Math.min(1, blendRaw + clampedDt / CROSSFADE_SEC);
+        if (blendRaw >= 1) {
           previousKey = null;
           settleInactiveVideos();
         }
@@ -301,14 +391,18 @@ export function createVideoIsaacRig(
     };
 
     const currDraw = resolveDrawable(currentKey);
-    const prevDraw = previousKey && blend < 0.999 ? resolveDrawable(previousKey) : null;
+    const prevDraw = previousKey && blendRaw < 0.999 ? resolveDrawable(previousKey) : null;
+    const blend = prevDraw ? easeSmoothstep(blendRaw) : 1;
+    // Keep outgoing clip opaque while incoming fades in, then fade outgoing in the second half (zero see-through ghosting)
+    const prevOpacity = prevDraw ? 1 - easeSmoothstep((blendRaw - 0.42) / 0.58) : 0;
 
     return {
       currentKey,
       current: currDraw,
       previousKey: prevDraw ? previousKey : null,
       previous: prevDraw,
-      blend: prevDraw ? blend : 1,
+      blend,
+      prevOpacity,
     };
   };
 

@@ -154,6 +154,8 @@ export interface TunnelInput {
   continuousIndex: number;
   activeIndex: number;
   pointer: { x: number; y: number };
+  /** 0..1 progress of Isaac turning and walking into the lifted project card */
+  stepInProgress?: number;
 }
 
 export interface TunnelFrame {
@@ -250,11 +252,26 @@ export function computeTunnelFrame(
 
   // Walk Isaac in from the gallery entrance (-4.2, 0, -5.8) to center spotlight (0, 0, 0) as descent 0 -> 0.92
   const walkInProgress = smoothstep(u / 0.92);
-  out.avatarPos.set(
-    THREE.MathUtils.lerp(-4.2, 0.0, walkInProgress),
-    0,
-    THREE.MathUtils.lerp(-5.8, 0.0, walkInProgress)
-  );
+  let avatarX = THREE.MathUtils.lerp(-4.2, 0.0, walkInProgress);
+  let avatarZ = THREE.MathUtils.lerp(-5.8, 0.0, walkInProgress);
+
+  // When stepping into a project, Isaac turns (0..0.42) then walks forward toward the lifted card (0.42..1.0)
+  const stepP = Math.max(0, Math.min(1, input.stepInProgress ?? 0));
+  if (stepP > 0.001) {
+    const strideAdvance = smoothstep((stepP - 0.42) / 0.58);
+    const targetWalkX = isNarrow ? 0.0 : -1.08;
+    const targetWalkZ = isNarrow ? -1.45 : -2.15;
+    avatarX = THREE.MathUtils.lerp(avatarX, targetWalkX, strideAdvance);
+    avatarZ = THREE.MathUtils.lerp(avatarZ, targetWalkZ, strideAdvance);
+
+    // Subtle cinematic camera push-in following Isaac toward the lifted card
+    const dolly = smoothstep(stepP);
+    out.camPos.x = THREE.MathUtils.lerp(out.camPos.x, out.camPos.x - (isNarrow ? 0 : 0.35), dolly);
+    out.camPos.z = THREE.MathUtils.lerp(out.camPos.z, out.camPos.z - 0.72, dolly);
+    out.lookAt.x = THREE.MathUtils.lerp(out.lookAt.x, cardTargetX * 0.78, dolly);
+    out.lookAt.y = THREE.MathUtils.lerp(out.lookAt.y, 1.92, dolly);
+  }
+  out.avatarPos.set(avatarX, 0, avatarZ);
 
   out.avatarRotY = THREE.MathUtils.lerp(0.18, 0.28, floorWeight);
   out.avatarLookYaw = 0.24 + ptr.x * 0.18 - fractional * 0.34;

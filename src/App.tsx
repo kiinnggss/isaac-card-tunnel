@@ -141,12 +141,12 @@ export default function App() {
         setDossierProject(project);
         return;
       }
-      // Play Isaac's walk-into-project clip briefly before gliding open the project dossier
+      // Let Isaac turn 180 deg and step toward the lifted card before opening the project dossier
       setSteppingInto(true);
       stepTimerRef.current = window.setTimeout(() => {
         stepTimerRef.current = null;
         setDossierProject(project);
-      }, 1250);
+      }, 1850);
     },
     [prefersReducedMotion]
   );
