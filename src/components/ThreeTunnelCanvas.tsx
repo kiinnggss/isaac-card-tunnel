@@ -436,7 +436,7 @@ export function ThreeTunnelCanvas({
         avatarPlane.scale.x = videoRig.getActiveAspect() / VIDEO_AVATAR_ASPECT;
         avatarPlane.position.x = videoRig.getActiveFootOffsetX();
         avatarPlane.visible = true;
-      } else if (videoRig.isPosterReady()) {
+      } else if (state.descent < 0.9 && avatarMat.map === posterTex && videoRig.isPosterReady()) {
         if (!posterUploaded) {
           posterTex.needsUpdate = true;
           posterUploaded = true;

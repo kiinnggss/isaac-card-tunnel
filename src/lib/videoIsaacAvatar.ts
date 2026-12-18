@@ -167,7 +167,7 @@ export function createVideoIsaacRig(
 
   clips["side-tap"].addEventListener("ended", () => {
     if (disposed || activeId !== "side-tap") return;
-    switchTo("side-scroll", true, scrollHoldTimer > 0);
+    switchTo("side-scroll", false, scrollHoldTimer > 0);
   });
 
   // Warm up all 4 decoders on first user gesture so clip switches never drop readyState
@@ -181,9 +181,6 @@ export function createVideoIsaacRig(
         .then(() => {
           if (id !== activeId || shouldHoldPaused) {
             v.pause();
-            if (id === "side-scroll" && Number.isFinite(v.duration) && v.duration > 0.1) {
-              v.currentTime = 0.05;
-            }
           }
         })
         .catch(() => {});
@@ -223,6 +220,7 @@ export function createVideoIsaacRig(
       lastIndex = input.continuousIndex;
       lastSteppingInto = input.steppingInto;
       if (input.descent >= 0.9) {
+        floorLocked = true;
         switchTo("side-scroll", true, false);
       } else if (input.descent >= 0.8) {
         switchTo("walk-to-side", false, false);
@@ -260,11 +258,11 @@ export function createVideoIsaacRig(
     const u = input.descent;
 
     // Floor-lock hysteresis: once Isaac arrives on the project floor (u >= 0.90),
-    // keep him locked in sideways floor stance so swiping back near Project 0 never turns him around.
-    // Only unlock back into the walkway if the user deliberately scrolls well up the path (u < 0.70).
+    // keep him locked in sideways floor stance so scrolling/flicking on the floor never turns him back to walking.
+    // Only unlock if the user deliberately returns all the way to the entrance (u < 0.15).
     if (u >= 0.9) {
       floorLocked = true;
-    } else if (u < 0.7) {
+    } else if (u < 0.15) {
       floorLocked = false;
     }
 
@@ -347,23 +345,39 @@ export function createVideoIsaacRig(
     }
   };
 
+  // Once a clip has ever decoded a frame (readyMap[id]), keep returning it even if
+  // readyState momentarily dips to 1 during a loop wrap or seek — GPU VideoTexture holds
+  // its last decoded frame seamlessly instead of flashing back to walk-away.
+  const hasEverDecoded = (id: AvatarClipId): boolean =>
+    !prefersReducedMotion && readyMap[id] && clips[id].videoWidth > 0;
+
   const getActiveVideo = (): HTMLVideoElement | null => {
-    if (isClipDecoded(activeId)) {
+    if (hasEverDecoded(activeId)) {
       lastDecodedId = activeId;
       return clips[activeId];
     }
-    if (isClipDecoded(lastDecodedId)) {
+    if (floorLocked) {
+      if (hasEverDecoded("side-scroll")) return clips["side-scroll"];
+      if (hasEverDecoded("side-tap")) return clips["side-tap"];
+      return null;
+    }
+    if (hasEverDecoded(lastDecodedId)) {
       return clips[lastDecodedId];
     }
-    if (isClipDecoded("walk-away")) {
+    if (hasEverDecoded("walk-away")) {
       return clips["walk-away"];
     }
     return null;
   };
 
   const getActiveClipId = (): AvatarClipId => {
-    if (isClipDecoded(activeId)) return activeId;
-    if (isClipDecoded(lastDecodedId)) return lastDecodedId;
+    if (hasEverDecoded(activeId)) return activeId;
+    if (floorLocked) {
+      if (hasEverDecoded("side-scroll")) return "side-scroll";
+      if (hasEverDecoded("side-tap")) return "side-tap";
+      return activeId;
+    }
+    if (hasEverDecoded(lastDecodedId)) return lastDecodedId;
     return "walk-away";
   };
 
