@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { TunnelProject } from "../data/portfolio";
 import { createProjectCardTextures } from "./cardTextures";
+import { FLOOR_WORLD_RADIUS, createArchitecturalFloorCanvas } from "./floorMapTexture";
 import {
   VIDEO_AVATAR_ASPECT,
   VIDEO_FEET_V,
@@ -36,30 +37,10 @@ export interface Canvas2DTunnelState extends TunnelInput {
 }
 
 const NEAR = 0.3;
-const FLOOR_RADIUS = 13.5;
+const FLOOR_RADIUS = FLOOR_WORLD_RADIUS;
 
-/** Smooth radial spotlight texture mapped onto the floor quad (zero concentric banding). */
 function createFloorCanvas(): HTMLCanvasElement {
-  const size = 512;
-  const c = document.createElement("canvas");
-  c.width = size;
-  c.height = size;
-  const g = c.getContext("2d");
-  if (g) {
-    g.fillStyle = "#000000";
-    g.fillRect(0, 0, size, size);
-    const grad = g.createRadialGradient(size / 2, size / 2, 6, size / 2, size / 2, size / 2);
-    grad.addColorStop(0.0, "#EFEAE0");
-    grad.addColorStop(0.16, "#D6CFC3");
-    grad.addColorStop(0.34, "#8E887E");
-    grad.addColorStop(0.56, "#2D2B28");
-    grad.addColorStop(0.76, "#0A0A0B");
-    grad.addColorStop(0.92, "#000000");
-    grad.addColorStop(1.0, "#000000");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, size, size);
-  }
-  return c;
+  return createArchitecturalFloorCanvas(1024);
 }
 
 // --- Isaac figure as projected capsules / spheres (avatar-local, faces -Z, feet at y = 0) ---
@@ -338,46 +319,8 @@ export function mountCanvas2DTunnel(
   };
 
   const drawFloor = () => {
-    // Draw the smooth radial spotlight canvas as a 10x10 3D plane (zero banding, zero near-plane floor gap)
-    drawCard(floorNode, floorCanvas, FLOOR_RADIUS * 2, FLOOR_RADIUS * 2, 1, false, 1, false, 10);
-
-    // Architectural slate walkway leading from z=+13.2 straight into the center spotlight (z=0.4)
-    const walkQuad = [
-      [-1.45, 0.004, 13.2],
-      [1.45, 0.004, 13.2],
-      [1.45, 0.004, 0.4],
-      [-1.45, 0.004, 0.4],
-    ].map(([wx, wy, wz]) => {
-      tmp.set(wx, wy, wz).applyMatrix4(camera.matrixWorldInverse);
-      return [tmp.x, tmp.y, tmp.z];
-    });
-    fillCameraPolygon(walkQuad, "rgba(38,36,33,0.86)");
-
-    // Transverse slab seams + champagne edge rails so forward footsteps visibly grip the floor
-    const drawWorldLine = (x1: number, z1: number, x2: number, z2: number, color: string, lineWidth: number) => {
-      tmp.set(x1, 0.006, z1).applyMatrix4(camera.matrixWorldInverse);
-      const ax1 = tmp.x;
-      const ay1 = tmp.y;
-      const az1 = tmp.z;
-      tmp.set(x2, 0.006, z2).applyMatrix4(camera.matrixWorldInverse);
-      const ax2 = tmp.x;
-      const ay2 = tmp.y;
-      const az2 = tmp.z;
-      if (az1 >= -NEAR || az2 >= -NEAR) return;
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth;
-      ctx.beginPath();
-      ctx.moveTo(projectX(ax1, az1), projectY(ay1, az1));
-      ctx.lineTo(projectX(ax2, az2), projectY(ay2, az2));
-      ctx.stroke();
-      ctx.restore();
-    };
-    for (let z = 1.4; z <= 12.6; z += 1.4) {
-      drawWorldLine(-1.32, z, 1.32, z, "rgba(240,232,218,0.26)", 1.2);
-    }
-    drawWorldLine(-1.36, 0.8, -1.36, 13.0, "rgba(232,218,195,0.34)", 1.5);
-    drawWorldLine(1.36, 0.8, 1.36, 13.0, "rgba(232,218,195,0.34)", 1.5);
+    // Draw the full-rotunda architectural floor map (with mapped directional walkway & rings) as a 14x14 3D plane
+    drawCard(floorNode, floorCanvas, FLOOR_RADIUS * 2, FLOOR_RADIUS * 2, 1, false, 1, false, 14);
 
     // Subtle soft cast shadow moving with Isaac along his walkway path
     const ax = frame.avatarPos.x;
@@ -547,9 +490,12 @@ export function mountCanvas2DTunnel(
         const aspect =
           drawable instanceof HTMLVideoElement && drawable.videoWidth > 0 && drawable.videoHeight > 0
             ? drawable.videoWidth / drawable.videoHeight
-            : VIDEO_AVATAR_ASPECT;
+            : drawable instanceof HTMLImageElement && drawable.naturalWidth > 0 && drawable.naturalHeight > 0
+              ? drawable.naturalWidth / drawable.naturalHeight
+              : VIDEO_AVATAR_ASPECT;
         const drawW = drawH * aspect;
-        const originX = footX - drawW * 0.5;
+        const footShiftPx = (videoRig.getActiveFootOffsetX() / 1.92) * visH;
+        const originX = footX - drawW * 0.5 + footShiftPx;
         const originY = footY - drawH * VIDEO_FEET_V;
         avatarHitRect = { x: originX + drawW * 0.12, y: originY + drawH * 0.03, w: drawW * 0.76, h: drawH * 0.94 };
 
@@ -717,13 +663,14 @@ export function mountCanvas2DTunnel(
     } else {
       stepInProgress = Math.max(0, stepInProgress - dt / 0.35);
     }
+    computeTunnelFrame({ ...state, stepInProgress }, width, height, frame);
     videoRig.update({
       descent: state.descent,
+      avatarZ: frame.avatarPos.z,
       continuousIndex: state.continuousIndex,
       steppingInto: Boolean(state.steppingInto),
       dt,
     });
-    computeTunnelFrame({ ...state, stepInProgress }, width, height, frame);
 
     camera.fov = frame.fov;
     camera.aspect = width / height;

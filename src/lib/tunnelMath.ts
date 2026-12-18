@@ -26,23 +26,23 @@ export interface CameraKeyframe {
   fov: number;
 }
 
-export const WALKWAY_START_Z = 11.5;
+export const WALKWAY_START_Z = 12.2;
 
 export const DESKTOP_KEYFRAMES: readonly CameraKeyframe[] = [
-  // Beat 0: entrance of the gallery walkway, full-body Isaac ahead on the runway, curved project wall in the distance
-  { u: 0.0, pos: [0.0, 1.82, 15.1], look: [0.0, 1.72, -12.0], fov: 56 },
-  // Beat 1 (01 / 03): walking forward down the walkway behind Isaac's shoulders as the gallery approaches
-  { u: 0.38, pos: [0.0, 1.76, 11.4], look: [-0.25, 1.74, -10.5], fov: 55 },
-  // Beat 2 (03 / 03): nearing the circular gallery floor, amphitheater wall growing large ahead
-  { u: 0.78, pos: [-0.12, 1.64, 6.1], look: [-0.68, 1.68, -7.2], fov: 54 },
-  // Beat 3 (floor 01 / 09 .. 09 / 09): arrived on the spotlight floor, Isaac sideways facing the lifted card on his left
+  // Beat 0: elevated entrance framing showing Isaac on the Entry Pad + full mapped floor trail and chevrons ahead
+  { u: 0.0, pos: [0.0, 2.25, 16.4], look: [0.0, 1.32, -4.5], fov: 56 },
+  // Beat 1 (01 / 03): walking down the mapped corridor behind Isaac's shoulders as slab seams pass underfoot
+  { u: 0.38, pos: [0.0, 1.96, 11.4], look: [-0.22, 1.54, -8.5], fov: 55 },
+  // Beat 2 (03 / 03): approaching the central Arrival Ring as the amphitheater wall grows large ahead
+  { u: 0.8, pos: [-0.14, 1.66, 5.1], look: [-0.72, 1.64, -6.5], fov: 54 },
+  // Beat 3 (floor 01 / 09 .. 09 / 09): arrived on the Arrival Ring, Isaac sideways facing the lifted card on his left
   { u: 1.0, pos: [-0.25, 1.54, 4.15], look: [-1.02, 1.62, -5.0], fov: 52 },
 ];
 
 export const MOBILE_KEYFRAMES: readonly CameraKeyframe[] = [
-  { u: 0.0, pos: [0.0, 1.88, 15.5], look: [0.0, 1.78, -12.0], fov: 62 },
-  { u: 0.38, pos: [0.0, 1.82, 11.8], look: [0.0, 1.8, -10.5], fov: 60 },
-  { u: 0.78, pos: [0.0, 1.7, 6.4], look: [0.0, 1.82, -7.0], fov: 58 },
+  { u: 0.0, pos: [0.0, 2.35, 16.8], look: [0.0, 1.4, -4.5], fov: 62 },
+  { u: 0.38, pos: [0.0, 2.02, 11.8], look: [0.0, 1.62, -8.5], fov: 60 },
+  { u: 0.8, pos: [0.0, 1.72, 5.4], look: [0.0, 1.78, -6.2], fov: 58 },
   { u: 1.0, pos: [0.0, 1.62, 4.45], look: [0.0, 1.86, -4.5], fov: 56 },
 ];
 
@@ -251,8 +251,9 @@ export function computeTunnelFrame(
   // Dim the surrounding wall slightly on the floor so the lifted card pops
   out.wallTint = THREE.MathUtils.lerp(1.0, 0.72, liftAlpha);
 
-  // Isaac physically walks down the architectural walkway from z = WALKWAY_START_Z to the center spotlight (0, 0, 0).
-  const walkT = smoothstep((u - 0.05) / 0.8);
+  // Phase 1 (u: 0.00 -> 0.80): Isaac physically walks down the mapped walkway from z = WALKWAY_START_Z to (0, 0, 0).
+  // Phase 2 (u: 0.80 -> 0.90): zero translation while he turns sideways on the Arrival Ring.
+  const walkT = smoothstep(u / 0.8);
   const avatarZ = THREE.MathUtils.lerp(WALKWAY_START_Z, 0, walkT);
   out.avatarPos.set(0, 0, avatarZ);
 

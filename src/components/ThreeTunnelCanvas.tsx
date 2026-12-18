@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { TunnelProject } from "../data/portfolio";
 import { mountCanvas2DTunnel } from "../lib/canvas2dTunnel";
 import { createProjectCardTextures } from "../lib/cardTextures";
+import { FLOOR_WORLD_RADIUS, createArchitecturalFloorCanvas } from "../lib/floorMapTexture";
 import {
   type AvatarClipId,
   AVATAR_CLIP_URLS,
@@ -16,7 +17,6 @@ import { gallerySound } from "../lib/sound";
 import {
   CARD_H,
   CARD_W,
-  RING_RADIUS,
   SPOT_H,
   SPOT_W,
   ROW_SPECS,
@@ -63,90 +63,31 @@ function detectRendererMode(): RendererMode {
   }
 }
 
-function createFloorSpotlightTexture(): THREE.CanvasTexture {
-  const size = 512;
+/** Soft glowing floor chevron marker that glides ahead of Isaac down the mapped walkway. */
+function createTrailBeaconTexture(): THREE.CanvasTexture {
+  const size = 256;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 8, size / 2, size / 2, size / 2);
-    grad.addColorStop(0.0, "#EFEAE0");
-    grad.addColorStop(0.14, "#D6CFC3");
-    grad.addColorStop(0.28, "#8E887E");
-    grad.addColorStop(0.45, "#2D2B28");
-    grad.addColorStop(0.62, "#0A0A0B");
-    grad.addColorStop(0.75, "#000000");
-    grad.addColorStop(1.0, "#000000");
-    ctx.fillStyle = grad;
+    ctx.clearRect(0, 0, size, size);
+    const glow = ctx.createRadialGradient(size * 0.5, size * 0.5, 8, size * 0.5, size * 0.5, size * 0.46);
+    glow.addColorStop(0.0, "rgba(246, 236, 214, 0.36)");
+    glow.addColorStop(0.55, "rgba(246, 236, 214, 0.1)");
+    glow.addColorStop(1.0, "rgba(246, 236, 214, 0.0)");
+    ctx.fillStyle = glow;
     ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
 
-/** Architectural slate gallery walkway leading from the entrance (z=+13.5) to the center spotlight (z=0). */
-function createWalkwayTexture(): THREE.CanvasTexture {
-  const w = 512;
-  const h = 1024;
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.clearRect(0, 0, w, h);
-
-    // Subtle horizontal profile: matte dark basalt center fading cleanly to transparent at left/right edges
-    const bodyGrad = ctx.createLinearGradient(0, 0, w, 0);
-    bodyGrad.addColorStop(0.0, "rgba(0,0,0,0)");
-    bodyGrad.addColorStop(0.12, "rgba(26,25,24,0.88)");
-    bodyGrad.addColorStop(0.5, "rgba(56,53,49,0.94)");
-    bodyGrad.addColorStop(0.88, "rgba(26,25,24,0.88)");
-    bodyGrad.addColorStop(1.0, "rgba(0,0,0,0)");
-    ctx.fillStyle = bodyGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Recessed architectural slab seams every ~1.35m so forward footstep motion is unmistakable
-    const slabs = 10;
-    for (let i = 1; i < slabs; i++) {
-      const y = Math.round((i / slabs) * h);
-      const seamGrad = ctx.createLinearGradient(w * 0.1, y, w * 0.9, y);
-      seamGrad.addColorStop(0.0, "rgba(235,226,210,0)");
-      seamGrad.addColorStop(0.18, "rgba(235,226,210,0.22)");
-      seamGrad.addColorStop(0.5, "rgba(244,237,225,0.34)");
-      seamGrad.addColorStop(0.82, "rgba(235,226,210,0.22)");
-      seamGrad.addColorStop(1.0, "rgba(235,226,210,0)");
-      ctx.fillStyle = seamGrad;
-      ctx.fillRect(w * 0.1, y, w * 0.8, 3);
-
-      ctx.fillStyle = "rgba(0,0,0,0.55)";
-      ctx.fillRect(w * 0.12, y + 3, w * 0.76, 2);
-    }
-
-    // Fine warm champagne architectural edge guide rails along both sides of the runway
-    const drawRail = (x: number) => {
-      const railGrad = ctx.createLinearGradient(0, 0, 0, h);
-      railGrad.addColorStop(0.0, "rgba(232,218,195,0.0)");
-      railGrad.addColorStop(0.12, "rgba(232,218,195,0.42)");
-      railGrad.addColorStop(0.88, "rgba(232,218,195,0.34)");
-      railGrad.addColorStop(1.0, "rgba(232,218,195,0.0)");
-      ctx.fillStyle = railGrad;
-      ctx.fillRect(x, 0, 4, h);
-    };
-    drawRail(Math.round(w * 0.13));
-    drawRail(Math.round(w * 0.87) - 4);
-
-    // Softly feather the front and back ends into the circular gallery floor and dark entrance
-    ctx.globalCompositeOperation = "destination-in";
-    const endFade = ctx.createLinearGradient(0, 0, 0, h);
-    endFade.addColorStop(0.0, "rgba(255,255,255,0)");
-    endFade.addColorStop(0.12, "rgba(255,255,255,1)");
-    endFade.addColorStop(0.9, "rgba(255,255,255,1)");
-    endFade.addColorStop(1.0, "rgba(255,255,255,0)");
-    ctx.fillStyle = endFade;
-    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "rgba(255, 248, 232, 0.92)";
+    ctx.lineWidth = 10;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(size * 0.24, size * 0.64);
+    ctx.lineTo(size * 0.5, size * 0.34);
+    ctx.lineTo(size * 0.76, size * 0.64);
+    ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -220,10 +161,6 @@ export function ThreeTunnelCanvas({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
     container.appendChild(renderer.domElement);
 
     const onContextLost = (event: Event) => {
@@ -242,16 +179,10 @@ export function ThreeTunnelCanvas({
     scene.add(new THREE.AmbientLight(0xf6f2ea, 0.58));
     scene.add(new THREE.HemisphereLight(0xfffaf0, 0x111114, 0.48));
 
-    // Overhead spotlight front-right so Isaac casts a soft shadow toward the upper-left
+    // Overhead spotlight tracking Isaac along the walkway
     const overheadSpot = new THREE.SpotLight(0xfff6e8, 125, 44, Math.PI * 0.36, 0.72, 1.25);
     overheadSpot.position.set(4.2, 15.5, 4.6);
     overheadSpot.target.position.set(0, 0, 0);
-    overheadSpot.castShadow = true;
-    overheadSpot.shadow.mapSize.set(1024, 1024);
-    overheadSpot.shadow.camera.near = 2;
-    overheadSpot.shadow.camera.far = 32;
-    overheadSpot.shadow.bias = -0.0005;
-    overheadSpot.shadow.radius = 4;
     scene.add(overheadSpot);
     scene.add(overheadSpot.target);
 
@@ -265,30 +196,32 @@ export function ThreeTunnelCanvas({
     rimLight.position.set(2.8, 4.2, 5.2);
     scene.add(rimLight);
 
-    // --- Matte circular floor fading to #000000 ---
-    const floorTex = createFloorSpotlightTexture();
-    const floorGeo = new THREE.CircleGeometry(RING_RADIUS + 3.0, 96);
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, metalness: 0.02 });
+    // --- Full-rotunda architectural floor map (spans entire 17.5m amphitheater with mapped directional trail) ---
+    const floorCanvas = createArchitecturalFloorCanvas(2048);
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    floorTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    floorTex.needsUpdate = true;
+    const floorGeo = new THREE.PlaneGeometry(FLOOR_WORLD_RADIUS * 2, FLOOR_WORLD_RADIUS * 2);
+    const floorMat = new THREE.MeshBasicMaterial({ map: floorTex });
     const floorMesh = new THREE.Mesh(floorGeo, floorMat);
     floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.receiveShadow = true;
     scene.add(floorMesh);
 
-    // --- Architectural gallery walkway leading straight into the center spotlight ---
-    const walkwayTex = createWalkwayTexture();
-    walkwayTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const walkwayGeo = new THREE.PlaneGeometry(3.5, 13.8);
-    const walkwayMat = new THREE.MeshBasicMaterial({
-      map: walkwayTex,
+    // Live glowing wayfinding chevron gliding ahead of Isaac down the mapped trail
+    const beaconTex = createTrailBeaconTexture();
+    const beaconGeo = new THREE.PlaneGeometry(1.35, 1.35);
+    const beaconMat = new THREE.MeshBasicMaterial({
+      map: beaconTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.94,
+      opacity: 0.8,
     });
-    const walkwayMesh = new THREE.Mesh(walkwayGeo, walkwayMat);
-    walkwayMesh.rotation.x = -Math.PI / 2;
-    walkwayMesh.position.set(0, 0.003, 6.7);
-    walkwayMesh.renderOrder = 2;
-    scene.add(walkwayMesh);
+    const beaconMesh = new THREE.Mesh(beaconGeo, beaconMat);
+    beaconMesh.rotation.x = -Math.PI / 2;
+    beaconMesh.position.set(0, 0.012, 10.8);
+    beaconMesh.renderOrder = 3;
+    scene.add(beaconMesh);
 
     const textures = createProjectCardTextures(
       stateRef.current.projects,
@@ -486,6 +419,7 @@ export function ThreeTunnelCanvas({
 
       videoRig.update({
         descent: state.descent,
+        avatarZ: frame.avatarPos.z,
         continuousIndex: state.continuousIndex,
         steppingInto: Boolean(state.steppingInto),
         dt,
@@ -493,25 +427,31 @@ export function ThreeTunnelCanvas({
 
       const activeVideo = videoRig.getActiveVideo();
       if (activeVideo) {
-        const activeClipId =
-          activeVideo === videoRig.clips[videoRig.getActiveClipId()]
-            ? videoRig.getActiveClipId()
-            : "idle";
+        const activeClipId = videoRig.getActiveClipId();
         const targetTex = clipTextures[activeClipId];
         if (avatarMat.map !== targetTex) {
           avatarMat.map = targetTex;
           avatarMat.needsUpdate = true;
         }
         avatarPlane.scale.x = videoRig.getActiveAspect() / VIDEO_AVATAR_ASPECT;
+        avatarPlane.position.x = videoRig.getActiveFootOffsetX();
         avatarPlane.visible = true;
       } else if (videoRig.isPosterReady()) {
         if (!posterUploaded) {
           posterTex.needsUpdate = true;
           posterUploaded = true;
         }
-        avatarPlane.scale.x = 1;
+        const posterAspect = videoRig.poster.naturalWidth / Math.max(1, videoRig.poster.naturalHeight);
+        avatarPlane.scale.x = posterAspect / VIDEO_AVATAR_ASPECT;
+        avatarPlane.position.x = 0;
         avatarPlane.visible = true;
       }
+
+      // Live wayfinding chevron glides ahead of Isaac during Phase 1 walk, fading cleanly at the Arrival Ring
+      const beaconAlpha = Math.max(0, Math.min(1, (0.82 - state.descent) / 0.18));
+      beaconMesh.visible = beaconAlpha > 0.01;
+      beaconMat.opacity = beaconAlpha * (0.68 + 0.18 * Math.sin(performance.now() * 0.004));
+      beaconMesh.position.set(0, 0.012, Math.max(1.2, frame.avatarPos.z - 1.55));
 
       // Position Isaac and his grounded contact shadow along the walkway and spotlight
       avatarGroup.position.copy(frame.avatarPos);
@@ -559,9 +499,9 @@ export function ThreeTunnelCanvas({
       floorTex.dispose();
       floorGeo.dispose();
       floorMat.dispose();
-      walkwayTex.dispose();
-      walkwayGeo.dispose();
-      walkwayMat.dispose();
+      beaconTex.dispose();
+      beaconGeo.dispose();
+      beaconMat.dispose();
       spotGeo.dispose();
       spotMat.dispose();
       renderer.dispose();

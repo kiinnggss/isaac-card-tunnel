@@ -9,7 +9,7 @@ import { gallerySound } from "./lib/sound";
 // Virtual scroll ranges:
 // 0 .. CRANE_END = 4-beat flight into the curved amphitheater (Beat 0 ribbon -> Beat 1 01/03 -> Beat 2 03/03 -> Beat 3 floor)
 // CRANE_END .. MAX_PROGRESS = gallery floor spanning the 9 works (1 unit per project)
-const CRANE_END = 2.6;
+const CRANE_END = 3.0;
 const MAX_PROGRESS = CRANE_END + (TUNNEL_PROJECTS.length - 1);
 
 function clamp(value: number, min: number, max: number): number {
@@ -181,7 +181,7 @@ export default function App() {
       if (modalOpen) return;
       e.preventDefault();
       const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-      const sensitivity = 0.0022;
+      const sensitivity = 0.0018;
       targetProgressRef.current = clamp(
         targetProgressRef.current + delta * sensitivity,
         0,

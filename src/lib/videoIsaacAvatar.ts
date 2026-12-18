@@ -5,44 +5,41 @@ import * as THREE from "three";
  * Every clip shares the exact same vertical framing:
  * head top at y=32px, sneaker soles planted at y=1044px inside 1072px height.
  *
- * Clip set:
- * - idle:          isaac-master.webm       (416x1072, front-facing hero loop)
- * - turn-away:     isaac-turn-away.webm    (560x1072, front -> back 180deg pivot)
- * - walk-away:     isaac-walk-away.webm    (560x1072, back-view walk-in-place loop)
- * - walk-to-side:  isaac-walk-to-side.webm (560x1072, back -> 3/4 left stance + hand raise)
- * - side-scroll:   isaac-side-scroll.webm  (560x1072, sideways hand swipe loop)
- * - side-tap:      isaac-side-tap.webm     (560x1072, sideways index-finger tap)
- * - side-to-front: isaac-side-to-front.webm(560x1072, sideways -> front standing)
+ * Deterministic 3-phase choreography (zero "looking back", zero ice-skating):
+ * - Phase 1 (u: 0.00 -> 0.80): walk-away     (560x1072, back-view stride synced to avatarZ speed)
+ * - Phase 2 (u: 0.80 -> 0.90): walk-to-side  (560x1072, scrubbed 1:1 by scroll progress on Arrival Ring)
+ * - Phase 3 (u >= 0.90):       side-scroll   (560x1072, sideways hand swipe synced to card scrolling)
+ *                              side-tap      (560x1072, crisp sideways index-finger tap on card select/open)
  */
-export const VIDEO_AVATAR_ASPECT = 416 / 1072;
+export const VIDEO_AVATAR_ASPECT = 560 / 1072;
 export const VIDEO_HEAD_TOP_V = 32 / 1072;
 export const VIDEO_FEET_V = 1044 / 1072;
 export const VIDEO_VISIBLE_H_FRAC = VIDEO_FEET_V - VIDEO_HEAD_TOP_V;
 
-export type AvatarClipId =
-  | "idle"
-  | "turn-away"
-  | "walk-away"
-  | "walk-to-side"
-  | "side-scroll"
-  | "side-tap"
-  | "side-to-front";
+export type AvatarClipId = "walk-away" | "walk-to-side" | "side-scroll" | "side-tap";
 
 export const AVATAR_CLIP_URLS: Record<AvatarClipId, string> = {
-  idle: "./models/isaac-master.webm",
-  "turn-away": "./models/isaac-turn-away.webm",
   "walk-away": "./models/isaac-walk-away.webm",
   "walk-to-side": "./models/isaac-walk-to-side.webm",
   "side-scroll": "./models/isaac-side-scroll.webm",
   "side-tap": "./models/isaac-side-tap.webm",
-  "side-to-front": "./models/isaac-side-to-front.webm",
 };
 
-const LOOPING_CLIPS = new Set<AvatarClipId>(["idle", "walk-away", "side-scroll"]);
+/** Horizontal sneaker alignment offset (in world meters) so shoes stay glued to the floor contact shadow across clips. */
+export const CLIP_FOOT_OFFSET_X: Record<AvatarClipId, number> = {
+  "walk-away": 0,
+  "walk-to-side": -0.02,
+  "side-scroll": -0.07,
+  "side-tap": -0.07,
+};
+
+const LOOPING_CLIPS = new Set<AvatarClipId>(["walk-away", "side-scroll"]);
 
 export interface AvatarMotionInput {
-  /** 0..1 intro crane/tunnel descent */
+  /** 0..1 progress along the mapped walkway into the gallery floor */
   descent: number;
+  /** Current world Z position of Isaac on the walkway (for exact stride-to-floor lock) */
+  avatarZ: number;
   /** Continuous floor project index (0 .. projects.length - 1) */
   continuousIndex: number;
   /** True while stepping into a selected project dossier */
@@ -57,20 +54,21 @@ export interface VideoIsaacRig {
   getActiveClipId: () => AvatarClipId;
   getActiveVideo: () => HTMLVideoElement | null;
   getActiveAspect: () => number;
+  getActiveFootOffsetX: () => number;
   isVideoReady: () => boolean;
   isPosterReady: () => boolean;
-  /** Advance state machine based on current scroll descent, floor velocity, and tap triggers. */
+  /** Advance deterministic 3-phase avatar state machine. */
   update: (input: AvatarMotionInput) => void;
   /** Trigger the crisp sideways tap gesture when a card is tapped/opened. */
   triggerTap: () => void;
-  /** Returns the active decoded video, falling back to idle or poster so a frame never blanks. */
+  /** Returns the active decoded video (holding last valid decoded clip during 1-frame seeks). */
   getDrawable: () => HTMLVideoElement | HTMLImageElement | null;
   dispose: () => void;
 }
 
 export function createVideoIsaacRig(
   prefersReducedMotion = false,
-  posterUrl = "./images/isaac-video-poster.webp"
+  posterUrl = "./images/isaac-walk-poster.webp"
 ): VideoIsaacRig {
   const poster = new Image();
   poster.crossOrigin = "anonymous";
@@ -82,18 +80,20 @@ export function createVideoIsaacRig(
   poster.src = posterUrl;
 
   let disposed = false;
+  let warmedUp = false;
   const readyMap: Record<AvatarClipId, boolean> = {
-    idle: false,
-    "turn-away": false,
     "walk-away": false,
     "walk-to-side": false,
     "side-scroll": false,
     "side-tap": false,
-    "side-to-front": false,
   };
 
   const clips = {} as Record<AvatarClipId, HTMLVideoElement>;
   const clipIds = Object.keys(AVATAR_CLIP_URLS) as AvatarClipId[];
+
+  let activeId: AvatarClipId = "walk-away";
+  let lastDecodedId: AvatarClipId = "walk-away";
+  let shouldHoldPaused = true;
 
   for (const id of clipIds) {
     const v = document.createElement("video");
@@ -109,8 +109,11 @@ export function createVideoIsaacRig(
     const markReady = () => {
       if (v.videoWidth > 0 && v.videoHeight > 0) {
         readyMap[id] = true;
-        if (id === activeId && !prefersReducedMotion && !shouldHoldPaused) {
-          v.play().catch(() => {});
+        if (id === activeId) {
+          lastDecodedId = id;
+          if (!prefersReducedMotion && !shouldHoldPaused) {
+            v.play().catch(() => {});
+          }
         }
       }
     };
@@ -124,28 +127,25 @@ export function createVideoIsaacRig(
     clips[id] = v;
   }
 
-  let activeId: AvatarClipId = "idle";
   let hasInitialized = false;
-  let lastDescent = 0;
+  let lastAvatarZ = 12.2;
   let lastIndex = 0;
   let lastSteppingInto = false;
-  let scrollHoldTimer = 0;
   let walkHoldTimer = 0;
-  let shouldHoldPaused = false;
-  let pendingTap = false;
+  let scrollHoldTimer = 0;
+  let lastScrubbedTurnTime = -1;
 
   const isClipDecoded = (id: AvatarClipId): boolean => {
     const v = clips[id];
     return !prefersReducedMotion && readyMap[id] && v.readyState >= 2 && v.videoWidth > 0;
   };
 
-  const switchTo = (nextId: AvatarClipId, restart = true, playImmediately = true) => {
-    if (activeId === nextId && !restart) return;
-    const prev = clips[activeId];
-    if (prev && activeId !== nextId) {
-      prev.pause();
+  const switchTo = (nextId: AvatarClipId, restart = false, playImmediately = false) => {
+    if (activeId !== nextId) {
+      const prev = clips[activeId];
+      if (prev && !prev.paused) prev.pause();
+      activeId = nextId;
     }
-    activeId = nextId;
     shouldHoldPaused = !playImmediately;
 
     const next = clips[nextId];
@@ -157,52 +157,41 @@ export function createVideoIsaacRig(
         // Ignore seek before metadata ready
       }
     }
-    next.playbackRate = 1.0;
     if (playImmediately) {
       next.play().catch(() => {});
-    } else {
+    } else if (!next.paused) {
       next.pause();
     }
   };
 
-  // Wire deterministic one-shot clip completions (zero crossfade, exact anchor cuts)
-  clips["turn-away"].addEventListener("ended", () => {
-    if (disposed || activeId !== "turn-away") return;
-    if (lastDescent >= 0.84) {
-      switchTo("walk-to-side", true, true);
-    } else if (lastDescent <= 0.06) {
-      switchTo("idle", true, true);
-    } else {
-      switchTo("walk-away", true, true);
-    }
-  });
-
-  clips["walk-to-side"].addEventListener("ended", () => {
-    if (disposed || activeId !== "walk-to-side") return;
-    if (pendingTap) {
-      pendingTap = false;
-      switchTo("side-tap", true, true);
-    } else {
-      switchTo("side-scroll", true, scrollHoldTimer > 0);
-    }
-  });
-
   clips["side-tap"].addEventListener("ended", () => {
     if (disposed || activeId !== "side-tap") return;
-    if (lastDescent < 0.08) {
-      switchTo("side-to-front", true, true);
-    } else {
-      switchTo("side-scroll", true, scrollHoldTimer > 0);
-    }
+    switchTo("side-scroll", true, scrollHoldTimer > 0);
   });
 
-  clips["side-to-front"].addEventListener("ended", () => {
-    if (disposed || activeId !== "side-to-front") return;
-    switchTo("idle", true, true);
-  });
+  // Warm up all 4 decoders on first user gesture so clip switches never drop readyState
+  const warmUpDecoders = () => {
+    if (disposed || prefersReducedMotion || warmedUp) return;
+    warmedUp = true;
+    for (const id of clipIds) {
+      if (id === activeId) continue;
+      const v = clips[id];
+      v.play()
+        .then(() => {
+          if (id !== activeId || shouldHoldPaused) {
+            v.pause();
+            if (id === "side-scroll" && Number.isFinite(v.duration) && v.duration > 0.1) {
+              v.currentTime = 0.05;
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  };
 
   const onGesture = () => {
     if (disposed || prefersReducedMotion) return;
+    warmUpDecoders();
     const v = clips[activeId];
     if (v && v.paused && !shouldHoldPaused && readyMap[activeId]) {
       v.play().catch(() => {});
@@ -213,17 +202,13 @@ export function createVideoIsaacRig(
     window.addEventListener("pointerdown", onGesture, { passive: true });
     window.addEventListener("wheel", onGesture, { passive: true });
     window.addEventListener("keydown", onGesture, { passive: true });
-    clips.idle.play().catch(() => {});
   }
 
   const triggerTap = () => {
     if (disposed || prefersReducedMotion) return;
-    if (activeId === "side-scroll" || activeId === "side-tap") {
-      if (isClipDecoded("side-tap")) {
-        switchTo("side-tap", true, true);
-      }
-    } else if (activeId === "walk-to-side" || lastDescent >= 0.8) {
-      pendingTap = true;
+    if ((activeId === "side-scroll" || activeId === "side-tap") && isClipDecoded("side-tap")) {
+      clips["side-tap"].playbackRate = 1.05;
+      switchTo("side-tap", true, true);
     }
   };
 
@@ -233,18 +218,21 @@ export function createVideoIsaacRig(
     const dt = Math.max(0.001, Math.min(0.1, input.dt));
     if (!hasInitialized) {
       hasInitialized = true;
-      lastDescent = input.descent;
+      lastAvatarZ = input.avatarZ;
       lastIndex = input.continuousIndex;
       lastSteppingInto = input.steppingInto;
-      // If page opened directly on the gallery floor (?progress=2.6+), start ready in sideways stance
-      if (input.descent >= 0.85) {
+      if (input.descent >= 0.9) {
         switchTo("side-scroll", true, false);
+      } else if (input.descent >= 0.8) {
+        switchTo("walk-to-side", false, false);
+      } else {
+        switchTo("walk-away", true, false);
       }
       return;
     }
 
-    const dDescent = input.descent - lastDescent;
-    const descentVel = Math.abs(dDescent) / dt;
+    const dZ = input.avatarZ - lastAvatarZ; // negative when walking forward into gallery
+    const walkSpeed = Math.abs(dZ) / dt; // meters per second
     const dIndex = input.continuousIndex - lastIndex;
     const indexVel = Math.abs(dIndex) / dt;
 
@@ -252,132 +240,121 @@ export function createVideoIsaacRig(
       triggerTap();
     }
 
-    lastDescent = input.descent;
+    lastAvatarZ = input.avatarZ;
     lastIndex = input.continuousIndex;
     lastSteppingInto = input.steppingInto;
 
-    // Keep short momentum timers so brief pauses between wheel ticks stay fluid
-    if (descentVel > 0.03) {
-      walkHoldTimer = 0.28;
+    if (walkSpeed > 0.08) {
+      walkHoldTimer = 0.18;
     } else {
       walkHoldTimer = Math.max(0, walkHoldTimer - dt);
     }
 
     if (indexVel > 0.05) {
-      scrollHoldTimer = 0.32;
+      scrollHoldTimer = 0.3;
     } else {
       scrollHoldTimer = Math.max(0, scrollHoldTimer - dt);
     }
 
-    // Hysteresis thresholds so Isaac never flips back around during normal floor browsing
-    const onFloor = input.descent >= 0.84;
-    const leftFloorBackIntoWalkway = input.descent < 0.62;
-    const atHero = input.descent <= 0.05;
-    const leftHeroForward = input.descent > 0.06;
+    const u = input.descent;
 
-    if (activeId === "idle") {
-      if (onFloor) {
-        if (isClipDecoded("walk-to-side")) {
-          switchTo("walk-to-side", true, true);
-        } else if (isClipDecoded("side-scroll")) {
-          switchTo("side-scroll", true, scrollHoldTimer > 0);
-        }
-      } else if (leftHeroForward) {
-        if (isClipDecoded("turn-away")) {
-          switchTo("turn-away", true, true);
-        } else if (isClipDecoded("walk-away")) {
-          switchTo("walk-away", true, true);
-        }
-      }
-      return;
-    }
-
-    if (activeId === "turn-away") {
-      // Let the 180-degree pivot finish smoothly, speeding up slightly if user scrolls fast
-      const v = clips["turn-away"];
-      v.playbackRate = onFloor ? 1.65 : Math.min(1.55, Math.max(1.0, 1.05 + descentVel * 0.5));
-      if (v.paused && isClipDecoded("turn-away")) v.play().catch(() => {});
-      return;
-    }
-
-    if (activeId === "walk-away") {
-      if (onFloor) {
-        if (isClipDecoded("walk-to-side")) {
-          switchTo("walk-to-side", true, true);
-        } else if (isClipDecoded("side-scroll")) {
-          switchTo("side-scroll", true, scrollHoldTimer > 0);
-        }
-        return;
-      }
-      if (atHero) {
-        switchTo("idle", true, true);
-        return;
+    // PHASE 1 (u < 0.80): Stride-locked back-view walk along the mapped walkway
+    if (u < 0.8) {
+      if (activeId !== "walk-away") {
+        switchTo("walk-away", false, walkHoldTimer > 0);
       }
       const v = clips["walk-away"];
-      if (walkHoldTimer > 0) {
-        shouldHoldPaused = false;
-        v.playbackRate = Math.min(1.85, Math.max(0.8, 0.9 + descentVel * 1.1));
-        if (v.paused && isClipDecoded("walk-away")) v.play().catch(() => {});
+      if (walkHoldTimer > 0 && isClipDecoded("walk-away")) {
+        if (dZ < -0.0005) {
+          // Walking forward down the trail: lock stride rate to floor speed (~1.45m per step cycle)
+          shouldHoldPaused = false;
+          v.playbackRate = Math.min(2.2, Math.max(0.55, walkSpeed / 1.45));
+          if (v.paused) v.play().catch(() => {});
+        } else if (dZ > 0.0005 && Number.isFinite(v.duration) && v.duration > 0.1) {
+          // Walking backward up the trail: gently scrub stride in reverse instead of forward moonwalking
+          shouldHoldPaused = true;
+          if (!v.paused) v.pause();
+          const stepBack = (walkSpeed / 1.45) * dt;
+          let nextT = v.currentTime - stepBack;
+          if (nextT < 0) nextT += v.duration;
+          try {
+            v.currentTime = nextT;
+          } catch {
+            // Ignore seek failure
+          }
+        }
       } else {
-        // Stay facing down the walkway when paused mid-path (never spin back around mid-walkway)
         shouldHoldPaused = true;
         if (!v.paused) v.pause();
       }
       return;
     }
 
-    if (activeId === "walk-to-side") {
+    // PHASE 2 (0.80 <= u < 0.90): Zero-translation Arrival Turn scrubbed 1:1 to scroll progress
+    if (u < 0.9) {
+      if (activeId !== "walk-to-side") {
+        switchTo("walk-to-side", false, false);
+        lastScrubbedTurnTime = -1;
+      }
       const v = clips["walk-to-side"];
-      v.playbackRate = pendingTap || scrollHoldTimer > 0 ? 1.4 : 1.1;
-      if (v.paused && isClipDecoded("walk-to-side")) v.play().catch(() => {});
-      return;
-    }
-
-    if (activeId === "side-scroll") {
-      if (atHero) {
-        if (isClipDecoded("side-to-front")) {
-          switchTo("side-to-front", true, true);
-        } else {
-          switchTo("idle", true, true);
+      shouldHoldPaused = true;
+      if (!v.paused) v.pause();
+      if (isClipDecoded("walk-to-side") && Number.isFinite(v.duration) && v.duration > 0.1) {
+        const turnT = Math.max(0, Math.min(1, (u - 0.8) / 0.1));
+        const targetTime = turnT * (v.duration - 0.04);
+        if (Math.abs(targetTime - lastScrubbedTurnTime) > 0.015) {
+          lastScrubbedTurnTime = targetTime;
+          try {
+            v.currentTime = targetTime;
+          } catch {
+            // Ignore seek failure
+          }
         }
-        return;
-      }
-      // Only leave sideways stance if user deliberately scrolls well back up the walkway
-      if (leftFloorBackIntoWalkway) {
-        if (isClipDecoded("walk-away")) {
-          switchTo("walk-away", true, true);
-        }
-        return;
-      }
-      const v = clips["side-scroll"];
-      if (scrollHoldTimer > 0) {
-        shouldHoldPaused = false;
-        v.playbackRate = Math.min(1.7, Math.max(0.85, 0.9 + indexVel * 0.55));
-        if (v.paused && isClipDecoded("side-scroll")) v.play().catch(() => {});
-      } else {
-        // Hold sideways ready pose cleanly while user reads the active card
-        shouldHoldPaused = true;
-        if (!v.paused) v.pause();
       }
       return;
     }
 
+    // PHASE 3 (u >= 0.90): Sideways floor deck browsing + crisp card tap
     if (activeId === "side-tap") {
       const v = clips["side-tap"];
-      if (v.paused && isClipDecoded("side-tap")) v.play().catch(() => {});
+      if (v.paused && isClipDecoded("side-tap")) {
+        v.play().catch(() => {});
+      }
       return;
     }
 
-    if (activeId === "side-to-front") {
-      const v = clips["side-to-front"];
-      if (v.paused && isClipDecoded("side-to-front")) v.play().catch(() => {});
+    if (activeId !== "side-scroll") {
+      switchTo("side-scroll", false, scrollHoldTimer > 0);
+    }
+    const v = clips["side-scroll"];
+    if (scrollHoldTimer > 0 && isClipDecoded("side-scroll")) {
+      shouldHoldPaused = false;
+      v.playbackRate = Math.min(1.75, Math.max(0.85, 0.9 + indexVel * 0.55));
+      if (v.paused) v.play().catch(() => {});
+    } else {
+      shouldHoldPaused = true;
+      if (!v.paused) v.pause();
     }
   };
 
   const getActiveVideo = (): HTMLVideoElement | null => {
-    if (isClipDecoded(activeId)) return clips[activeId];
-    if (isClipDecoded("idle")) return clips.idle;
+    if (isClipDecoded(activeId)) {
+      lastDecodedId = activeId;
+      return clips[activeId];
+    }
+    if (isClipDecoded(lastDecodedId)) {
+      return clips[lastDecodedId];
+    }
+    if (isClipDecoded("walk-away")) {
+      return clips["walk-away"];
+    }
     return null;
+  };
+
+  const getActiveClipId = (): AvatarClipId => {
+    if (isClipDecoded(activeId)) return activeId;
+    if (isClipDecoded(lastDecodedId)) return lastDecodedId;
+    return "walk-away";
   };
 
   const getActiveAspect = (): number => {
@@ -387,6 +364,8 @@ export function createVideoIsaacRig(
     }
     return VIDEO_AVATAR_ASPECT;
   };
+
+  const getActiveFootOffsetX = (): number => CLIP_FOOT_OFFSET_X[getActiveClipId()] ?? 0;
 
   const isVideoReady = (): boolean => getActiveVideo() !== null;
   const isPosterReady = (): boolean => posterReady && poster.naturalWidth > 0;
@@ -414,9 +393,10 @@ export function createVideoIsaacRig(
   return {
     poster,
     clips,
-    getActiveClipId: () => activeId,
+    getActiveClipId,
     getActiveVideo,
     getActiveAspect,
+    getActiveFootOffsetX,
     isVideoReady,
     isPosterReady,
     update,
