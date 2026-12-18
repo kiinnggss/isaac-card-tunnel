@@ -11,7 +11,7 @@ import * as THREE from "three";
  * - Phase 3 (u >= 0.90):       side-scroll   (560x1072, sideways hand swipe synced to card scrolling)
  *                              side-tap      (560x1072, crisp sideways index-finger tap on card select/open)
  */
-export const VIDEO_AVATAR_ASPECT = 560 / 1072;
+export const VIDEO_AVATAR_ASPECT = 600 / 1072;
 export const VIDEO_HEAD_TOP_V = 32 / 1072;
 export const VIDEO_FEET_V = 1044 / 1072;
 export const VIDEO_VISIBLE_H_FRAC = VIDEO_FEET_V - VIDEO_HEAD_TOP_V;
@@ -134,6 +134,7 @@ export function createVideoIsaacRig(
   let walkHoldTimer = 0;
   let scrollHoldTimer = 0;
   let lastScrubbedTurnTime = -1;
+  let floorLocked = false;
 
   const isClipDecoded = (id: AvatarClipId): boolean => {
     const v = clips[id];
@@ -258,8 +259,17 @@ export function createVideoIsaacRig(
 
     const u = input.descent;
 
-    // PHASE 1 (u < 0.80): Stride-locked back-view walk along the mapped walkway
-    if (u < 0.8) {
+    // Floor-lock hysteresis: once Isaac arrives on the project floor (u >= 0.90),
+    // keep him locked in sideways floor stance so swiping back near Project 0 never turns him around.
+    // Only unlock back into the walkway if the user deliberately scrolls well up the path (u < 0.70).
+    if (u >= 0.9) {
+      floorLocked = true;
+    } else if (u < 0.7) {
+      floorLocked = false;
+    }
+
+    // PHASE 1 (u < 0.80 and not floor-locked): Stride-locked back-view walk along the mapped walkway
+    if (!floorLocked && u < 0.8) {
       if (activeId !== "walk-away") {
         switchTo("walk-away", false, walkHoldTimer > 0);
       }
@@ -290,8 +300,8 @@ export function createVideoIsaacRig(
       return;
     }
 
-    // PHASE 2 (0.80 <= u < 0.90): Zero-translation Arrival Turn scrubbed 1:1 to scroll progress
-    if (u < 0.9) {
+    // PHASE 2 (0.80 <= u < 0.90 and not floor-locked): Zero-translation Arrival Turn scrubbed 1:1 to scroll progress
+    if (!floorLocked && u < 0.9) {
       if (activeId !== "walk-to-side") {
         switchTo("walk-to-side", false, false);
         lastScrubbedTurnTime = -1;

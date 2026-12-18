@@ -10,9 +10,9 @@ const OUT_DIR = path.join(REPO, "public/models");
 // Target is 512x1072 with head at y=32 and feet at y=1044 (height 1012px),
 // matching isaac-master.webm (416x1072, VIDEO_HEAD_TOP_V=32/1072, VIDEO_FEET_V=1044/1072) to the pixel.
 // Cropping 512x1072 from 720x1280 at x=104, y=126 keeps Isaac centered with full left arm clearance!
-const CROP_W = 560;
+const CROP_W = 600;
 const CROP_H = 1072;
-const CROP_X = 80;
+const CROP_X = 60;
 const CROP_Y = 126;
 
 const CLIPS = [
@@ -40,17 +40,18 @@ const CLIPS = [
     name: "isaac-walk-to-side",
     src: "walk-to-side.mp4",
     start: 1.0,
-    end: 5.4,
-    speed: 2.8,
+    end: 7.2,
+    speed: 3.4,
     cropY: 124,
     greenThreshLo: 28,
     greenThreshHi: 58,
+    stripLeftWhiteCards: true,
   },
   {
     name: "isaac-side-scroll",
     src: "side-scroll.mp4",
     start: 0.0,
-    end: 3.2,
+    end: 3.1,
     speed: 1.15,
     cropY: 126,
     greenThreshLo: 28,
@@ -86,7 +87,7 @@ const visited = new Uint8Array(FRAME_PIXELS);
 const compId = new Int32Array(FRAME_PIXELS);
 const queue = new Int32Array(FRAME_PIXELS);
 
-function processFrame(buf, lo, hi) {
+function processFrame(buf, lo, hi, stripLeftWhiteCards = false) {
   const span = Math.max(1, hi - lo);
   visited.fill(0);
   compId.fill(0);
@@ -109,10 +110,18 @@ function processFrame(buf, lo, hi) {
       a = Math.round(((hi - gDom) * 255) / span);
     }
 
-    // Despill edge pixels so no green fringe remains on dark navy suit or white shoes
+    // Strip any bright white floating card touching his outstretched left-side sleeve/hand
+    if (stripLeftWhiteCards && a > 0 && r > 175 && g > 175 && b > 175) {
+      const x = i % CROP_W;
+      const y = (i - x) / CROP_W;
+      if (x < 245 && y < 680) {
+        a = 0;
+      }
+    }
+
+    // Despill edge and palm pixels completely so no green bounce tint remains on skin, navy suit, or white shoes
     if (a > 0 && g > maxRB) {
-      const spill = g - maxRB;
-      buf[o + 1] = Math.max(0, Math.round(g - spill * 0.85));
+      buf[o + 1] = maxRB;
     }
     buf[o + 3] = a;
   }
@@ -235,7 +244,7 @@ async function encodeClip(clip) {
       while (pending.length >= FRAME_BYTES) {
         const frame = Buffer.from(pending.subarray(0, FRAME_BYTES));
         pending = pending.subarray(FRAME_BYTES);
-        processFrame(frame, clip.greenThreshLo, clip.greenThreshHi);
+        processFrame(frame, clip.greenThreshLo, clip.greenThreshHi, Boolean(clip.stripLeftWhiteCards));
         encoder.stdin.write(frame);
         frames++;
       }
@@ -261,7 +270,9 @@ async function encodeClip(clip) {
   });
 }
 
+const onlyArg = process.argv[2];
 for (const clip of CLIPS) {
+  if (onlyArg && clip.name !== onlyArg) continue;
   await encodeClip(clip);
 }
 console.log("All 6 clips encoded cleanly.");

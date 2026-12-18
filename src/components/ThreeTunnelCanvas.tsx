@@ -447,11 +447,11 @@ export function ThreeTunnelCanvas({
         avatarPlane.visible = true;
       }
 
-      // Live wayfinding chevron glides ahead of Isaac during Phase 1 walk, fading cleanly at the Arrival Ring
-      const beaconAlpha = Math.max(0, Math.min(1, (0.82 - state.descent) / 0.18));
+      // Live wayfinding chevron glides strictly ahead of Isaac and dissolves before entering the Arrival Ring
+      const beaconAlpha = Math.max(0, Math.min(1, (frame.avatarPos.z - 2.6) / 1.8));
       beaconMesh.visible = beaconAlpha > 0.01;
       beaconMat.opacity = beaconAlpha * (0.68 + 0.18 * Math.sin(performance.now() * 0.004));
-      beaconMesh.position.set(0, 0.012, Math.max(1.2, frame.avatarPos.z - 1.55));
+      beaconMesh.position.set(0, 0.012, frame.avatarPos.z - 1.55);
 
       // Position Isaac and his grounded contact shadow along the walkway and spotlight
       avatarGroup.position.copy(frame.avatarPos);

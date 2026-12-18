@@ -283,7 +283,7 @@ export default function App() {
   const continuousIndex = clamp(renderProgress - CRANE_END, 0, TUNNEL_PROJECTS.length - 1);
   const activeIndex = clamp(Math.round(continuousIndex), 0, TUNNEL_PROJECTS.length - 1);
   const activeProject = TUNNEL_PROJECTS[activeIndex];
-  const onFloor = descent >= 0.92;
+  const onFloor = descent >= 0.9;
 
   // Beat caption selection:
   // Beat 0 (u < 0.14): uncluttered opening ribbon shot (no bottom-right overlay)
