@@ -26,22 +26,23 @@ export interface CameraKeyframe {
   fov: number;
 }
 
+export const WALKWAY_START_Z = 11.5;
+
 export const DESKTOP_KEYFRAMES: readonly CameraKeyframe[] = [
-  // Beat 0: camera hugs the left inner wall; near cards sweep past the top-left and
-  // bottom-left corners and the 4-row band narrows into a ribbon toward tiny Isaac on the right
-  { u: 0.0, pos: [-15.5, 4.8, 7.6], look: [-3.8, 4.4, -16.5], fov: 72 },
-  // Beat 1 (01 / 03): gliding forward toward the center as the band widens and the floor pool grows
-  { u: 0.35, pos: [-12.0, 4.5, 8.8], look: [1.8, 3.6, -13.0], fov: 66 },
-  // Beat 2 (03 / 03): sweeping mid-high gallery crane, ring arcing overhead, Isaac centered cleanly below
-  { u: 0.78, pos: [2.8, 5.2, 8.8], look: [-1.4, 1.4, -3.2], fov: 58 },
-  // Beat 3 (floor 01 / 09 .. 09 / 09): eye level behind and right of Isaac facing the lifted card (full figure + sneakers in frame)
+  // Beat 0: entrance of the gallery walkway, full-body Isaac ahead on the runway, curved project wall in the distance
+  { u: 0.0, pos: [0.0, 1.82, 15.1], look: [0.0, 1.72, -12.0], fov: 56 },
+  // Beat 1 (01 / 03): walking forward down the walkway behind Isaac's shoulders as the gallery approaches
+  { u: 0.38, pos: [0.0, 1.76, 11.4], look: [-0.25, 1.74, -10.5], fov: 55 },
+  // Beat 2 (03 / 03): nearing the circular gallery floor, amphitheater wall growing large ahead
+  { u: 0.78, pos: [-0.12, 1.64, 6.1], look: [-0.68, 1.68, -7.2], fov: 54 },
+  // Beat 3 (floor 01 / 09 .. 09 / 09): arrived on the spotlight floor, Isaac sideways facing the lifted card on his left
   { u: 1.0, pos: [-0.25, 1.54, 4.15], look: [-1.02, 1.62, -5.0], fov: 52 },
 ];
 
 export const MOBILE_KEYFRAMES: readonly CameraKeyframe[] = [
-  { u: 0.0, pos: [-14.8, 5.0, 8.0], look: [-3.6, 4.4, -16.0], fov: 76 },
-  { u: 0.35, pos: [-11.5, 4.6, 9.0], look: [1.5, 3.6, -12.8], fov: 70 },
-  { u: 0.78, pos: [2.4, 5.5, 9.2], look: [-1.0, 1.4, -2.8], fov: 64 },
+  { u: 0.0, pos: [0.0, 1.88, 15.5], look: [0.0, 1.78, -12.0], fov: 62 },
+  { u: 0.38, pos: [0.0, 1.82, 11.8], look: [0.0, 1.8, -10.5], fov: 60 },
+  { u: 0.78, pos: [0.0, 1.7, 6.4], look: [0.0, 1.82, -7.0], fov: 58 },
   { u: 1.0, pos: [0.0, 1.62, 4.45], look: [0.0, 1.86, -4.5], fov: 56 },
 ];
 
@@ -250,8 +251,10 @@ export function computeTunnelFrame(
   // Dim the surrounding wall slightly on the floor so the lifted card pops
   out.wallTint = THREE.MathUtils.lerp(1.0, 0.72, liftAlpha);
 
-  // Keep Isaac anchored on his center spotlight mark (0, 0, 0) while the camera cranes down the amphitheater.
-  out.avatarPos.set(0, 0, 0);
+  // Isaac physically walks down the architectural walkway from z = WALKWAY_START_Z to the center spotlight (0, 0, 0).
+  const walkT = smoothstep((u - 0.05) / 0.8);
+  const avatarZ = THREE.MathUtils.lerp(WALKWAY_START_Z, 0, walkT);
+  out.avatarPos.set(0, 0, avatarZ);
 
   // When stepping into a project, smoothly push the camera and lifted card together into the dossier handoff.
   const stepP = Math.max(0, Math.min(1, input.stepInProgress ?? 0));

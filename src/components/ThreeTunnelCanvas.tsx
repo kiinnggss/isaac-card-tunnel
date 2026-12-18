@@ -87,6 +87,73 @@ function createFloorSpotlightTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Architectural slate gallery walkway leading from the entrance (z=+13.5) to the center spotlight (z=0). */
+function createWalkwayTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle horizontal profile: matte dark basalt center fading cleanly to transparent at left/right edges
+    const bodyGrad = ctx.createLinearGradient(0, 0, w, 0);
+    bodyGrad.addColorStop(0.0, "rgba(0,0,0,0)");
+    bodyGrad.addColorStop(0.12, "rgba(26,25,24,0.88)");
+    bodyGrad.addColorStop(0.5, "rgba(56,53,49,0.94)");
+    bodyGrad.addColorStop(0.88, "rgba(26,25,24,0.88)");
+    bodyGrad.addColorStop(1.0, "rgba(0,0,0,0)");
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Recessed architectural slab seams every ~1.35m so forward footstep motion is unmistakable
+    const slabs = 10;
+    for (let i = 1; i < slabs; i++) {
+      const y = Math.round((i / slabs) * h);
+      const seamGrad = ctx.createLinearGradient(w * 0.1, y, w * 0.9, y);
+      seamGrad.addColorStop(0.0, "rgba(235,226,210,0)");
+      seamGrad.addColorStop(0.18, "rgba(235,226,210,0.22)");
+      seamGrad.addColorStop(0.5, "rgba(244,237,225,0.34)");
+      seamGrad.addColorStop(0.82, "rgba(235,226,210,0.22)");
+      seamGrad.addColorStop(1.0, "rgba(235,226,210,0)");
+      ctx.fillStyle = seamGrad;
+      ctx.fillRect(w * 0.1, y, w * 0.8, 3);
+
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.fillRect(w * 0.12, y + 3, w * 0.76, 2);
+    }
+
+    // Fine warm champagne architectural edge guide rails along both sides of the runway
+    const drawRail = (x: number) => {
+      const railGrad = ctx.createLinearGradient(0, 0, 0, h);
+      railGrad.addColorStop(0.0, "rgba(232,218,195,0.0)");
+      railGrad.addColorStop(0.12, "rgba(232,218,195,0.42)");
+      railGrad.addColorStop(0.88, "rgba(232,218,195,0.34)");
+      railGrad.addColorStop(1.0, "rgba(232,218,195,0.0)");
+      ctx.fillStyle = railGrad;
+      ctx.fillRect(x, 0, 4, h);
+    };
+    drawRail(Math.round(w * 0.13));
+    drawRail(Math.round(w * 0.87) - 4);
+
+    // Softly feather the front and back ends into the circular gallery floor and dark entrance
+    ctx.globalCompositeOperation = "destination-in";
+    const endFade = ctx.createLinearGradient(0, 0, 0, h);
+    endFade.addColorStop(0.0, "rgba(255,255,255,0)");
+    endFade.addColorStop(0.12, "rgba(255,255,255,1)");
+    endFade.addColorStop(0.9, "rgba(255,255,255,1)");
+    endFade.addColorStop(1.0, "rgba(255,255,255,0)");
+    ctx.fillStyle = endFade;
+    ctx.fillRect(0, 0, w, h);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function ThreeTunnelCanvas({
   projects,
   descent,
@@ -206,6 +273,22 @@ export function ThreeTunnelCanvas({
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.receiveShadow = true;
     scene.add(floorMesh);
+
+    // --- Architectural gallery walkway leading straight into the center spotlight ---
+    const walkwayTex = createWalkwayTexture();
+    walkwayTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const walkwayGeo = new THREE.PlaneGeometry(3.5, 13.8);
+    const walkwayMat = new THREE.MeshBasicMaterial({
+      map: walkwayTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.94,
+    });
+    const walkwayMesh = new THREE.Mesh(walkwayGeo, walkwayMat);
+    walkwayMesh.rotation.x = -Math.PI / 2;
+    walkwayMesh.position.set(0, 0.003, 6.7);
+    walkwayMesh.renderOrder = 2;
+    scene.add(walkwayMesh);
 
     const textures = createProjectCardTextures(
       stateRef.current.projects,
@@ -430,13 +513,16 @@ export function ThreeTunnelCanvas({
         avatarPlane.visible = true;
       }
 
-      // Position Isaac and his grounded contact shadow on the center spotlight
+      // Position Isaac and his grounded contact shadow along the walkway and spotlight
       avatarGroup.position.copy(frame.avatarPos);
       avatarGroup.rotation.y = Math.atan2(
         frame.camPos.x - frame.avatarPos.x,
         frame.camPos.z - frame.avatarPos.z
       );
-      contactMesh.position.set(frame.avatarPos.x - 0.04, 0.006, frame.avatarPos.z - 0.02);
+      contactMesh.position.set(frame.avatarPos.x - 0.04, 0.008, frame.avatarPos.z - 0.02);
+      overheadSpot.position.set(4.2, 15.5, frame.avatarPos.z + 4.6);
+      overheadSpot.target.position.set(0, 0, frame.avatarPos.z);
+      overheadSpot.target.updateMatrixWorld();
       const warmTint = frame.liftAlpha * 0.055;
       avatarMat.color.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
       contactMat.opacity = 0.92;
@@ -473,6 +559,9 @@ export function ThreeTunnelCanvas({
       floorTex.dispose();
       floorGeo.dispose();
       floorMat.dispose();
+      walkwayTex.dispose();
+      walkwayGeo.dispose();
+      walkwayMat.dispose();
       spotGeo.dispose();
       spotMat.dispose();
       renderer.dispose();

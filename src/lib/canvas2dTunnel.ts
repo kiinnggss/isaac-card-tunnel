@@ -340,7 +340,46 @@ export function mountCanvas2DTunnel(
   const drawFloor = () => {
     // Draw the smooth radial spotlight canvas as a 10x10 3D plane (zero banding, zero near-plane floor gap)
     drawCard(floorNode, floorCanvas, FLOOR_RADIUS * 2, FLOOR_RADIUS * 2, 1, false, 1, false, 10);
-    // Subtle soft cast shadow moving with Isaac along his walk-in / walk-back floor path
+
+    // Architectural slate walkway leading from z=+13.2 straight into the center spotlight (z=0.4)
+    const walkQuad = [
+      [-1.45, 0.004, 13.2],
+      [1.45, 0.004, 13.2],
+      [1.45, 0.004, 0.4],
+      [-1.45, 0.004, 0.4],
+    ].map(([wx, wy, wz]) => {
+      tmp.set(wx, wy, wz).applyMatrix4(camera.matrixWorldInverse);
+      return [tmp.x, tmp.y, tmp.z];
+    });
+    fillCameraPolygon(walkQuad, "rgba(38,36,33,0.86)");
+
+    // Transverse slab seams + champagne edge rails so forward footsteps visibly grip the floor
+    const drawWorldLine = (x1: number, z1: number, x2: number, z2: number, color: string, lineWidth: number) => {
+      tmp.set(x1, 0.006, z1).applyMatrix4(camera.matrixWorldInverse);
+      const ax1 = tmp.x;
+      const ay1 = tmp.y;
+      const az1 = tmp.z;
+      tmp.set(x2, 0.006, z2).applyMatrix4(camera.matrixWorldInverse);
+      const ax2 = tmp.x;
+      const ay2 = tmp.y;
+      const az2 = tmp.z;
+      if (az1 >= -NEAR || az2 >= -NEAR) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      ctx.moveTo(projectX(ax1, az1), projectY(ay1, az1));
+      ctx.lineTo(projectX(ax2, az2), projectY(ay2, az2));
+      ctx.stroke();
+      ctx.restore();
+    };
+    for (let z = 1.4; z <= 12.6; z += 1.4) {
+      drawWorldLine(-1.32, z, 1.32, z, "rgba(240,232,218,0.26)", 1.2);
+    }
+    drawWorldLine(-1.36, 0.8, -1.36, 13.0, "rgba(232,218,195,0.34)", 1.5);
+    drawWorldLine(1.36, 0.8, 1.36, 13.0, "rgba(232,218,195,0.34)", 1.5);
+
+    // Subtle soft cast shadow moving with Isaac along his walkway path
     const ax = frame.avatarPos.x;
     const az = frame.avatarPos.z;
     const shadowAngle = Math.atan2(-0.55, -0.5);

@@ -257,34 +257,36 @@ export function createVideoIsaacRig(
     lastSteppingInto = input.steppingInto;
 
     // Keep short momentum timers so brief pauses between wheel ticks stay fluid
-    if (descentVel > 0.04) {
-      walkHoldTimer = 0.24;
+    if (descentVel > 0.03) {
+      walkHoldTimer = 0.28;
     } else {
       walkHoldTimer = Math.max(0, walkHoldTimer - dt);
     }
 
-    if (indexVel > 0.06) {
-      scrollHoldTimer = 0.28;
+    if (indexVel > 0.05) {
+      scrollHoldTimer = 0.32;
     } else {
       scrollHoldTimer = Math.max(0, scrollHoldTimer - dt);
     }
 
+    // Hysteresis thresholds so Isaac never flips back around during normal floor browsing
     const onFloor = input.descent >= 0.84;
-    const atHero = input.descent <= 0.06;
-    const inTunnel = !atHero && !onFloor;
+    const leftFloorBackIntoWalkway = input.descent < 0.62;
+    const atHero = input.descent <= 0.05;
+    const leftHeroForward = input.descent > 0.06;
 
     if (activeId === "idle") {
-      if (inTunnel && dDescent > 0.001) {
-        if (isClipDecoded("turn-away")) {
-          switchTo("turn-away", true, true);
-        } else if (isClipDecoded("walk-away")) {
-          switchTo("walk-away", true, true);
-        }
-      } else if (onFloor) {
+      if (onFloor) {
         if (isClipDecoded("walk-to-side")) {
           switchTo("walk-to-side", true, true);
         } else if (isClipDecoded("side-scroll")) {
           switchTo("side-scroll", true, scrollHoldTimer > 0);
+        }
+      } else if (leftHeroForward) {
+        if (isClipDecoded("turn-away")) {
+          switchTo("turn-away", true, true);
+        } else if (isClipDecoded("walk-away")) {
+          switchTo("walk-away", true, true);
         }
       }
       return;
@@ -293,7 +295,7 @@ export function createVideoIsaacRig(
     if (activeId === "turn-away") {
       // Let the 180-degree pivot finish smoothly, speeding up slightly if user scrolls fast
       const v = clips["turn-away"];
-      v.playbackRate = onFloor ? 1.55 : Math.min(1.5, Math.max(0.95, 1.0 + descentVel * 0.45));
+      v.playbackRate = onFloor ? 1.65 : Math.min(1.55, Math.max(1.0, 1.05 + descentVel * 0.5));
       if (v.paused && isClipDecoded("turn-away")) v.play().catch(() => {});
       return;
     }
@@ -307,17 +309,17 @@ export function createVideoIsaacRig(
         }
         return;
       }
-      if (atHero && walkHoldTimer <= 0) {
+      if (atHero) {
         switchTo("idle", true, true);
         return;
       }
       const v = clips["walk-away"];
       if (walkHoldTimer > 0) {
         shouldHoldPaused = false;
-        v.playbackRate = Math.min(1.75, Math.max(0.75, 0.85 + descentVel * 0.9));
+        v.playbackRate = Math.min(1.85, Math.max(0.8, 0.9 + descentVel * 1.1));
         if (v.paused && isClipDecoded("walk-away")) v.play().catch(() => {});
       } else {
-        // Pause cleanly on current stance when scroll stops mid-tunnel
+        // Stay facing down the walkway when paused mid-path (never spin back around mid-walkway)
         shouldHoldPaused = true;
         if (!v.paused) v.pause();
       }
@@ -326,7 +328,7 @@ export function createVideoIsaacRig(
 
     if (activeId === "walk-to-side") {
       const v = clips["walk-to-side"];
-      v.playbackRate = pendingTap || scrollHoldTimer > 0 ? 1.35 : 1.05;
+      v.playbackRate = pendingTap || scrollHoldTimer > 0 ? 1.4 : 1.1;
       if (v.paused && isClipDecoded("walk-to-side")) v.play().catch(() => {});
       return;
     }
@@ -340,7 +342,8 @@ export function createVideoIsaacRig(
         }
         return;
       }
-      if (inTunnel && dDescent < -0.002) {
+      // Only leave sideways stance if user deliberately scrolls well back up the walkway
+      if (leftFloorBackIntoWalkway) {
         if (isClipDecoded("walk-away")) {
           switchTo("walk-away", true, true);
         }
