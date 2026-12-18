@@ -119,9 +119,14 @@ function processFrame(buf, lo, hi, stripLeftWhiteCards = false) {
       }
     }
 
-    // Despill edge and palm pixels completely so no green bounce tint remains on skin, navy suit, or white shoes
-    if (a > 0 && g > maxRB) {
-      buf[o + 1] = maxRB;
+    // Despill edge and palm pixels completely:
+    // - On warm skin tones (r > b), cap G at 0.74*r + 0.26*b so green bounce becomes natural warm brown instead of olive yellow
+    // - On cool/neutral tones (suit, white collar/sneakers), cap G at max(r, b)
+    if (a > 0) {
+      const gCap = r > b ? Math.round(0.74 * r + 0.26 * b) : maxRB;
+      if (g > gCap) {
+        buf[o + 1] = gCap;
+      }
     }
     buf[o + 3] = a;
   }
