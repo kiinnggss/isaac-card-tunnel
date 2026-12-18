@@ -473,6 +473,48 @@ export function mountCanvas2DTunnel(
   let stepInProgress = 0;
   let avatarHitRect: { x: number; y: number; w: number; h: number } | null = null;
 
+  // Offscreen scratch canvases for stacked-alpha H.264 video compositing (cached by currentTime)
+  let stackedOutCanvas: HTMLCanvasElement | null = null;
+  let stackedOutCtx: CanvasRenderingContext2D | null = null;
+  let stackedMatteCanvas: HTMLCanvasElement | null = null;
+  let stackedMatteCtx: CanvasRenderingContext2D | null = null;
+  let lastCompositedTime = -1;
+
+  const getCompositedAvatarFrame = (v: HTMLVideoElement): HTMLCanvasElement | null => {
+    const vw = v.videoWidth;
+    const vh = v.videoHeight;
+    if (vw <= 0 || vh <= 1) return null;
+    const halfH = Math.floor(vh * 0.5);
+    if (!stackedOutCanvas || stackedOutCanvas.width !== vw || stackedOutCanvas.height !== halfH) {
+      stackedOutCanvas = document.createElement("canvas");
+      stackedOutCanvas.width = vw;
+      stackedOutCanvas.height = halfH;
+      stackedOutCtx = stackedOutCanvas.getContext("2d", { willReadFrequently: true });
+      stackedMatteCanvas = document.createElement("canvas");
+      stackedMatteCanvas.width = vw;
+      stackedMatteCanvas.height = halfH;
+      stackedMatteCtx = stackedMatteCanvas.getContext("2d", { willReadFrequently: true });
+      lastCompositedTime = -1;
+    }
+    if (!stackedOutCtx || !stackedMatteCtx) return null;
+    const t = Math.round(v.currentTime * 60);
+    if (t !== lastCompositedTime) {
+      lastCompositedTime = t;
+      stackedOutCtx.drawImage(v, 0, 0, vw, halfH, 0, 0, vw, halfH);
+      stackedMatteCtx.drawImage(v, 0, halfH, vw, halfH, 0, 0, vw, halfH);
+      const rgbImg = stackedOutCtx.getImageData(0, 0, vw, halfH);
+      const matteImg = stackedMatteCtx.getImageData(0, 0, vw, halfH);
+      const rgb = rgbImg.data;
+      const matte = matteImg.data;
+      for (let i = 0; i < rgb.length; i += 4) {
+        const a = matte[i];
+        rgb[i + 3] = a < 20 ? 0 : a > 235 ? 255 : Math.round(((a - 20) * 255) / 215);
+      }
+      stackedOutCtx.putImageData(rgbImg, 0, 0);
+    }
+    return stackedOutCanvas;
+  };
+
   const drawAvatar = (nowMs: number, lookYaw: number) => {
     const drawable = videoRig.getDrawable();
 
@@ -487,12 +529,12 @@ export function mountCanvas2DTunnel(
         const headY = projectY(headCam.y, headCam.z);
         const visH = Math.max(14, footY - headY);
         const drawH = visH / VIDEO_VISIBLE_H_FRAC;
-        const aspect =
-          drawable instanceof HTMLVideoElement && drawable.videoWidth > 0 && drawable.videoHeight > 0
-            ? drawable.videoWidth / drawable.videoHeight
-            : drawable instanceof HTMLImageElement && drawable.naturalWidth > 0 && drawable.naturalHeight > 0
-              ? drawable.naturalWidth / drawable.naturalHeight
-              : VIDEO_AVATAR_ASPECT;
+        const isVideo = drawable instanceof HTMLVideoElement;
+        const aspect = isVideo
+          ? videoRig.getActiveAspect()
+          : drawable.naturalWidth > 0 && drawable.naturalHeight > 0
+            ? drawable.naturalWidth / drawable.naturalHeight
+            : VIDEO_AVATAR_ASPECT;
         const drawW = drawH * aspect;
         const footShiftPx = (videoRig.getActiveFootOffsetX() / 1.92) * visH;
         const originX = footX - drawW * 0.5 + footShiftPx;
@@ -513,9 +555,12 @@ export function mountCanvas2DTunnel(
         ctx.fill();
         ctx.restore();
 
-        ctx.globalAlpha = 1;
-        ctx.drawImage(drawable, originX, originY, drawW, drawH);
-        return;
+        const paintSource = isVideo ? getCompositedAvatarFrame(drawable) : drawable;
+        if (paintSource) {
+          ctx.globalAlpha = 1;
+          ctx.drawImage(paintSource, originX, originY, drawW, drawH);
+          return;
+        }
       }
     }
     avatarHitRect = null;
