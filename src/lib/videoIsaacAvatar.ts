@@ -33,7 +33,7 @@ export const CLIP_FOOT_OFFSET_X: Record<AvatarClipId, number> = {
   "side-tap": -0.07,
 };
 
-const LOOPING_CLIPS = new Set<AvatarClipId>(["walk-away", "side-scroll"]);
+const LOOPING_CLIPS = new Set<AvatarClipId>();
 
 export interface AvatarMotionInput {
   /** 0..1 progress along the mapped walkway into the gallery floor */
@@ -128,13 +128,31 @@ export function createVideoIsaacRig(
   }
 
   let hasInitialized = false;
-  let lastAvatarZ = 12.2;
-  let lastIndex = 0;
   let lastSteppingInto = false;
-  let walkHoldTimer = 0;
-  let scrollHoldTimer = 0;
-  let lastScrubbedTurnTime = -1;
+  let lastScrubbedTime: Record<AvatarClipId, number> = {
+    "walk-away": -1,
+    "walk-to-side": -1,
+    "side-scroll": -1,
+    "side-tap": -1,
+  };
   let floorLocked = false;
+
+  const seekScrubbed = (id: AvatarClipId, normalizedPhase: number) => {
+    const v = clips[id];
+    if (!v || !readyMap[id] || !Number.isFinite(v.duration) || v.duration <= 0.1) return;
+    shouldHoldPaused = true;
+    if (!v.paused) v.pause();
+    const clamped = Math.max(0, Math.min(1, normalizedPhase));
+    const targetTime = clamped * Math.max(0.02, v.duration - 0.045);
+    if (Math.abs(targetTime - lastScrubbedTime[id]) > 0.012) {
+      lastScrubbedTime[id] = targetTime;
+      try {
+        v.currentTime = targetTime;
+      } catch {
+        // Ignore seek failure
+      }
+    }
+  };
 
   const isClipDecoded = (id: AvatarClipId): boolean => {
     const v = clips[id];
@@ -167,7 +185,7 @@ export function createVideoIsaacRig(
 
   clips["side-tap"].addEventListener("ended", () => {
     if (disposed || activeId !== "side-tap") return;
-    switchTo("side-scroll", false, scrollHoldTimer > 0);
+    switchTo("side-scroll", false, false);
   });
 
   // Warm up all 4 decoders on first user gesture so clip switches never drop readyState
@@ -213,47 +231,23 @@ export function createVideoIsaacRig(
   const update = (input: AvatarMotionInput) => {
     if (disposed || prefersReducedMotion) return;
 
-    const dt = Math.max(0.001, Math.min(0.1, input.dt));
     if (!hasInitialized) {
       hasInitialized = true;
-      lastAvatarZ = input.avatarZ;
-      lastIndex = input.continuousIndex;
       lastSteppingInto = input.steppingInto;
       if (input.descent >= 0.9) {
         floorLocked = true;
-        switchTo("side-scroll", true, false);
+        switchTo("side-scroll", false, false);
       } else if (input.descent >= 0.8) {
         switchTo("walk-to-side", false, false);
       } else {
         switchTo("walk-away", true, false);
       }
-      return;
     }
-
-    const dZ = input.avatarZ - lastAvatarZ; // negative when walking forward into gallery
-    const walkSpeed = Math.abs(dZ) / dt; // meters per second
-    const dIndex = input.continuousIndex - lastIndex;
-    const indexVel = Math.abs(dIndex) / dt;
 
     if (input.steppingInto && !lastSteppingInto) {
       triggerTap();
     }
-
-    lastAvatarZ = input.avatarZ;
-    lastIndex = input.continuousIndex;
     lastSteppingInto = input.steppingInto;
-
-    if (walkSpeed > 0.08) {
-      walkHoldTimer = 0.18;
-    } else {
-      walkHoldTimer = Math.max(0, walkHoldTimer - dt);
-    }
-
-    if (indexVel > 0.05) {
-      scrollHoldTimer = 0.3;
-    } else {
-      scrollHoldTimer = Math.max(0, scrollHoldTimer - dt);
-    }
 
     const u = input.descent;
 
@@ -266,63 +260,30 @@ export function createVideoIsaacRig(
       floorLocked = false;
     }
 
-    // PHASE 1 (u < 0.80 and not floor-locked): Stride-locked back-view walk along the mapped walkway
+    // PHASE 1 (u < 0.80 and not floor-locked): 1-to-1 floor-distance scrubbed walk down the walkway
     if (!floorLocked && u < 0.8) {
       if (activeId !== "walk-away") {
-        switchTo("walk-away", false, walkHoldTimer > 0);
+        switchTo("walk-away", false, false);
+        lastScrubbedTime["walk-away"] = -1;
       }
-      const v = clips["walk-away"];
-      if (walkHoldTimer > 0 && isClipDecoded("walk-away")) {
-        if (dZ < -0.0005) {
-          // Walking forward down the trail: lock stride rate to floor speed (~1.45m per step cycle)
-          shouldHoldPaused = false;
-          v.playbackRate = Math.min(2.2, Math.max(0.55, walkSpeed / 1.45));
-          if (v.paused) v.play().catch(() => {});
-        } else if (dZ > 0.0005 && Number.isFinite(v.duration) && v.duration > 0.1) {
-          // Walking backward up the trail: gently scrub stride in reverse instead of forward moonwalking
-          shouldHoldPaused = true;
-          if (!v.paused) v.pause();
-          const stepBack = (walkSpeed / 1.45) * dt;
-          let nextT = v.currentTime - stepBack;
-          if (nextT < 0) nextT += v.duration;
-          try {
-            v.currentTime = nextT;
-          } catch {
-            // Ignore seek failure
-          }
-        }
-      } else {
-        shouldHoldPaused = true;
-        if (!v.paused) v.pause();
-      }
+      const walkedMeters = Math.max(0, 12.2 - input.avatarZ);
+      const stridePhase = ((walkedMeters / 1.45) % 1 + 1) % 1;
+      seekScrubbed("walk-away", stridePhase);
       return;
     }
 
-    // PHASE 2 (0.80 <= u < 0.90 and not floor-locked): Zero-translation Arrival Turn scrubbed 1:1 to scroll progress
+    // PHASE 2 (0.80 <= u < 0.90 and not floor-locked): 1-to-1 scroll-scrubbed Arrival Turn on the Arrival Ring
     if (!floorLocked && u < 0.9) {
       if (activeId !== "walk-to-side") {
         switchTo("walk-to-side", false, false);
-        lastScrubbedTurnTime = -1;
+        lastScrubbedTime["walk-to-side"] = -1;
       }
-      const v = clips["walk-to-side"];
-      shouldHoldPaused = true;
-      if (!v.paused) v.pause();
-      if (isClipDecoded("walk-to-side") && Number.isFinite(v.duration) && v.duration > 0.1) {
-        const turnT = Math.max(0, Math.min(1, (u - 0.8) / 0.1));
-        const targetTime = turnT * (v.duration - 0.04);
-        if (Math.abs(targetTime - lastScrubbedTurnTime) > 0.015) {
-          lastScrubbedTurnTime = targetTime;
-          try {
-            v.currentTime = targetTime;
-          } catch {
-            // Ignore seek failure
-          }
-        }
-      }
+      const turnPhase = Math.max(0, Math.min(1, (u - 0.8) / 0.1));
+      seekScrubbed("walk-to-side", turnPhase);
       return;
     }
 
-    // PHASE 3 (u >= 0.90): Sideways floor deck browsing + crisp card tap
+    // PHASE 3 (u >= 0.90 or floorLocked): 1-to-1 mouse-scrubbed sideways hand scroll + crisp card tap
     if (activeId === "side-tap") {
       const v = clips["side-tap"];
       if (v.paused && isClipDecoded("side-tap")) {
@@ -332,17 +293,13 @@ export function createVideoIsaacRig(
     }
 
     if (activeId !== "side-scroll") {
-      switchTo("side-scroll", false, scrollHoldTimer > 0);
+      switchTo("side-scroll", false, false);
+      lastScrubbedTime["side-scroll"] = -1;
     }
-    const v = clips["side-scroll"];
-    if (scrollHoldTimer > 0 && isClipDecoded("side-scroll")) {
-      shouldHoldPaused = false;
-      v.playbackRate = Math.min(1.75, Math.max(0.85, 0.9 + indexVel * 0.55));
-      if (v.paused) v.play().catch(() => {});
-    } else {
-      shouldHoldPaused = true;
-      if (!v.paused) v.pause();
-    }
+    // 1-to-1 lock: Isaac's hand moves forward/backward in exact lockstep with continuousIndex (your mouse scroll)
+    // and stops instantly the millisecond your scroll stops.
+    const swipePhase = ((input.continuousIndex * 0.65) % 1 + 1) % 1;
+    seekScrubbed("side-scroll", swipePhase);
   };
 
   // Once a clip has ever decoded a frame (readyMap[id]), keep returning it even if

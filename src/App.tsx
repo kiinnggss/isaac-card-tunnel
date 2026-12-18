@@ -358,10 +358,10 @@ export default function App() {
         </div>
       </header>
 
-      {/* Right-Hand Vertical Index Rail (visible ONLY on the floor view) */}
+      {/* Right-Hand Vertical Index Rail (visible ONLY on the floor view, pinned cleanly in upper-right clear of bottom title) */}
       <nav
         aria-label="Portfolio works index"
-        className={`fixed right-6 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-end gap-2 transition-all duration-500 md:flex lg:right-8 ${
+        className={`fixed right-6 top-20 z-30 hidden flex-col items-end gap-1.5 transition-all duration-500 md:flex lg:right-8 ${
           onFloor
             ? "pointer-events-auto translate-x-0 opacity-100"
             : "pointer-events-none translate-x-4 opacity-0"
