@@ -505,7 +505,11 @@ export function mountCanvas2DTunnel(
         const headY = projectY(headCam.y, headCam.z);
         const visH = Math.max(14, footY - headY);
         const drawH = visH / VIDEO_VISIBLE_H_FRAC;
-        const drawW = drawH * VIDEO_AVATAR_ASPECT;
+        const aspect =
+          drawable instanceof HTMLVideoElement && drawable.videoWidth > 0 && drawable.videoHeight > 0
+            ? drawable.videoWidth / drawable.videoHeight
+            : VIDEO_AVATAR_ASPECT;
+        const drawW = drawH * aspect;
         const originX = footX - drawW * 0.5;
         const originY = footY - drawH * VIDEO_FEET_V;
         avatarHitRect = { x: originX + drawW * 0.12, y: originY + drawH * 0.03, w: drawW * 0.76, h: drawH * 0.94 };
@@ -628,7 +632,10 @@ export function mountCanvas2DTunnel(
       if (hit.kind === "spotlight" && pointInPolygon(x, y, hit.poly)) {
         const state = getState();
         const active = state.projects[state.activeIndex];
-        if (active) state.onStepInside(active);
+        if (active) {
+          videoRig.triggerTap();
+          state.onStepInside(active);
+        }
         return;
       }
     }
@@ -640,6 +647,7 @@ export function mountCanvas2DTunnel(
       y <= avatarHitRect.y + avatarHitRect.h
     ) {
       gallerySound.playTick(520);
+      videoRig.triggerTap();
       return;
     }
     for (let i = hitPolys.length - 1; i >= 0; i--) {
@@ -647,6 +655,7 @@ export function mountCanvas2DTunnel(
       if (!pointInPolygon(x, y, hit.poly)) continue;
       const state = getState();
       if (hit.kind === "wall") {
+        videoRig.triggerTap();
         state.onSelectProject(hit.projectIndex);
       }
       return;
@@ -665,10 +674,16 @@ export function mountCanvas2DTunnel(
     lastAvatarMs = nowMs;
     const state = getState();
     if (state.steppingInto) {
-      stepInProgress = Math.min(1, stepInProgress + dt / 0.52);
+      stepInProgress = Math.min(1, stepInProgress + dt / 0.68);
     } else {
       stepInProgress = Math.max(0, stepInProgress - dt / 0.35);
     }
+    videoRig.update({
+      descent: state.descent,
+      continuousIndex: state.continuousIndex,
+      steppingInto: Boolean(state.steppingInto),
+      dt,
+    });
     computeTunnelFrame({ ...state, stepInProgress }, width, height, frame);
 
     camera.fov = frame.fov;

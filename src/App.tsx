@@ -156,12 +156,12 @@ export default function App() {
         setDossierProject(project);
         return;
       }
-      // Smooth 520ms camera push-in toward the lifted card before opening the project dossier
+      // Smooth 680ms camera push-in so Isaac's sideways finger tap lands cleanly before opening the project dossier
       setSteppingInto(true);
       stepTimerRef.current = window.setTimeout(() => {
         stepTimerRef.current = null;
         setDossierProject(project);
-      }, 520);
+      }, 680);
     },
     [prefersReducedMotion]
   );

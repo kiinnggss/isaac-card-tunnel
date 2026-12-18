@@ -4,6 +4,8 @@ import type { TunnelProject } from "../data/portfolio";
 import { mountCanvas2DTunnel } from "../lib/canvas2dTunnel";
 import { createProjectCardTextures } from "../lib/cardTextures";
 import {
+  type AvatarClipId,
+  AVATAR_CLIP_URLS,
   VIDEO_AVATAR_ASPECT,
   VIDEO_FEET_V,
   VIDEO_VISIBLE_H_FRAC,
@@ -242,7 +244,7 @@ export function ThreeTunnelCanvas({
     const spotlightMesh = new THREE.Mesh(spotGeo, spotMat);
     spotlightGroup.add(spotlightMesh);
 
-    // --- Single Unbroken 16s Transparent Master Video Loop (look-left + cuff check + look-right) ---
+    // --- Multi-clip transparent VP9 avatar state machine (idle -> turn-away -> walk-away -> walk-to-side -> side-scroll -> side-tap -> side-to-front) ---
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -258,10 +260,15 @@ export function ThreeTunnelCanvas({
     const posterTex = new THREE.Texture(videoRig.poster);
     posterTex.colorSpace = THREE.SRGBColorSpace;
 
-    const videoTex = new THREE.VideoTexture(videoRig.video);
-    videoTex.colorSpace = THREE.SRGBColorSpace;
-    videoTex.minFilter = THREE.LinearFilter;
-    videoTex.magFilter = THREE.LinearFilter;
+    const clipIds = Object.keys(AVATAR_CLIP_URLS) as AvatarClipId[];
+    const clipTextures = {} as Record<AvatarClipId, THREE.VideoTexture>;
+    for (const id of clipIds) {
+      const tex = new THREE.VideoTexture(videoRig.clips[id]);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      clipTextures[id] = tex;
+    }
 
     const avatarGeo = new THREE.PlaneGeometry(videoW, videoH);
     const avatarMat = new THREE.MeshBasicMaterial({
@@ -312,16 +319,23 @@ export function ThreeTunnelCanvas({
       raycaster.setFromCamera(ndc, camera);
       if (spotMat.opacity > 0.5 && raycaster.intersectObject(spotlightMesh, false).length > 0) {
         const active = stateRef.current.projects[stateRef.current.activeIndex];
-        if (active) stateRef.current.onStepInside(active);
+        if (active) {
+          videoRig.triggerTap();
+          stateRef.current.onStepInside(active);
+        }
         return;
       }
       if (avatarPlane.visible && raycaster.intersectObject(avatarPlane, false).length > 0) {
         gallerySound.playTick(520);
+        videoRig.triggerTap();
         return;
       }
       const wallHits = raycaster.intersectObjects(wallMeshes, false);
       const idx = wallHits[0]?.object.userData?.projectIndex;
-      if (typeof idx === "number") stateRef.current.onSelectProject(idx);
+      if (typeof idx === "number") {
+        videoRig.triggerTap();
+        stateRef.current.onSelectProject(idx);
+      }
     };
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("pointerup", onPointerUp);
@@ -352,7 +366,7 @@ export function ThreeTunnelCanvas({
 
       const state = stateRef.current;
       if (state.steppingInto) {
-        stepInProgress = Math.min(1, stepInProgress + dt / 0.52);
+        stepInProgress = Math.min(1, stepInProgress + dt / 0.68);
       } else {
         stepInProgress = Math.max(0, stepInProgress - dt / 0.35);
       }
@@ -387,17 +401,32 @@ export function ThreeTunnelCanvas({
         mat.color.setScalar(frame.wallTint);
       }
 
-      if (videoRig.isVideoReady()) {
-        if (avatarMat.map !== videoTex) {
-          avatarMat.map = videoTex;
+      videoRig.update({
+        descent: state.descent,
+        continuousIndex: state.continuousIndex,
+        steppingInto: Boolean(state.steppingInto),
+        dt,
+      });
+
+      const activeVideo = videoRig.getActiveVideo();
+      if (activeVideo) {
+        const activeClipId =
+          activeVideo === videoRig.clips[videoRig.getActiveClipId()]
+            ? videoRig.getActiveClipId()
+            : "idle";
+        const targetTex = clipTextures[activeClipId];
+        if (avatarMat.map !== targetTex) {
+          avatarMat.map = targetTex;
           avatarMat.needsUpdate = true;
         }
+        avatarPlane.scale.x = videoRig.getActiveAspect() / VIDEO_AVATAR_ASPECT;
         avatarPlane.visible = true;
       } else if (videoRig.isPosterReady()) {
         if (!posterUploaded) {
           posterTex.needsUpdate = true;
           posterUploaded = true;
         }
+        avatarPlane.scale.x = 1;
         avatarPlane.visible = true;
       }
 
@@ -432,7 +461,7 @@ export function ThreeTunnelCanvas({
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
       videoRig.dispose();
-      videoTex.dispose();
+      clipIds.forEach((id) => clipTextures[id].dispose());
       posterTex.dispose();
       avatarGeo.dispose();
       avatarMat.dispose();
