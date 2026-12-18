@@ -110,15 +110,6 @@ function processFrame(buf, lo, hi, stripLeftWhiteCards = false) {
       a = Math.round(((hi - gDom) * 255) / span);
     }
 
-    // Strip any bright white floating card touching his outstretched left-side sleeve/hand
-    if (stripLeftWhiteCards && a > 0 && r > 175 && g > 175 && b > 175) {
-      const x = i % CROP_W;
-      const y = (i - x) / CROP_W;
-      if (x < 245 && y < 680) {
-        a = 0;
-      }
-    }
-
     // Despill edge and palm pixels completely:
     // - On warm skin tones (r > b), cap G at 0.74*r + 0.26*b so green bounce becomes natural warm brown instead of olive yellow
     // - On cool/neutral tones (suit, white collar/sneakers), cap G at max(r, b)
@@ -194,12 +185,32 @@ function processFrame(buf, lo, hi, stripLeftWhiteCards = false) {
 
   // Zero out every disconnected component (floating white cards, stray edge specks)
   for (let i = 0; i < FRAME_PIXELS; i++) {
+    const o = i * 4;
     if (compId[i] !== bestComp) {
-      const o = i * 4;
       buf[o] = 0;
       buf[o + 1] = 0;
       buf[o + 2] = 0;
       buf[o + 3] = 0;
+      continue;
+    }
+    // Strip any bright neutral-white floating card touching his outstretched hand/wrist AFTER
+    // connected-component filtering so his brown hand never detaches from his jacket sleeve.
+    if (stripLeftWhiteCards && buf[o + 3] > 0) {
+      const r = buf[o];
+      const g = buf[o + 1];
+      const b = buf[o + 2];
+      const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      if (r > 180 && g > 180 && b > 180 && maxC - minC < 32) {
+        const x = i % CROP_W;
+        const y = (i - x) / CROP_W;
+        if (x < 238 && y < 670) {
+          buf[o] = 0;
+          buf[o + 1] = 0;
+          buf[o + 2] = 0;
+          buf[o + 3] = 0;
+        }
+      }
     }
   }
 }
