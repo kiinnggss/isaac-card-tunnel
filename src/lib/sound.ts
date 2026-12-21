@@ -29,9 +29,78 @@ function trimLeadingSilence(ctx: AudioContext, buffer: AudioBuffer): AudioBuffer
   return trimmed;
 }
 
+/** Synthesize a stereo empty-room impulse response with early wall reflections and a warm 1.85s hall tail. */
+function buildEmptyRoomImpulse(ctx: AudioContext): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const duration = 1.85;
+  const length = Math.floor(sr * duration);
+  const ir = ctx.createBuffer(2, length, sr);
+
+  const tapsByChannel: [number, number][][] = [
+    [
+      [0.022, 0.58],
+      [0.044, 0.45],
+      [0.072, 0.36],
+      [0.108, 0.28],
+      [0.156, 0.21],
+      [0.215, 0.15],
+    ],
+    [
+      [0.027, 0.55],
+      [0.051, 0.43],
+      [0.081, 0.34],
+      [0.119, 0.27],
+      [0.169, 0.2],
+      [0.229, 0.14],
+    ],
+  ];
+
+  let seed = 0x2f6e2b1;
+  const nextRand = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+
+  for (let ch = 0; ch < 2; ch++) {
+    const raw = new Float32Array(length);
+    for (const [tSec, amp] of tapsByChannel[ch]) {
+      const pos = Math.floor(tSec * sr);
+      if (pos < length) raw[pos] += amp;
+    }
+
+    const tailStart = Math.floor(0.028 * sr);
+    let lp = 0;
+    for (let i = tailStart; i < length; i++) {
+      const t = i / sr;
+      const env = Math.exp(-t / 0.52) * 0.28;
+      const sample = nextRand() * env;
+      lp = lp * 0.8 + sample * 0.2;
+      raw[i] += lp;
+    }
+
+    // One-pole wall damping so reflections sound like matte stone walls, not metallic flutter
+    const out = ir.getChannelData(ch);
+    let prev = 0;
+    let peak = 0;
+    for (let i = 0; i < length; i++) {
+      prev = prev * 0.62 + raw[i] * 0.38;
+      out[i] = prev;
+      const abs = Math.abs(prev);
+      if (abs > peak) peak = abs;
+    }
+    const norm = peak > 0 ? 0.85 / peak : 1;
+    for (let i = 0; i < length; i++) {
+      out[i] *= norm;
+    }
+  }
+
+  return ir;
+}
+
 class GallerySoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private roomReverb: ConvolverNode | null = null;
   private whooshGain: GainNode | null = null;
   private whooshFilter: BiquadFilterNode | null = null;
   private padFilter: BiquadFilterNode | null = null;
@@ -143,6 +212,17 @@ class GallerySoundEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.0001;
       this.masterGain.connect(limiter);
+
+      // Shared empty-room gallery echo bus for natural spatial footsteps
+      const reverb = this.ctx.createConvolver();
+      reverb.normalize = true;
+      reverb.buffer = buildEmptyRoomImpulse(this.ctx);
+      const reverbTone = this.ctx.createBiquadFilter();
+      reverbTone.type = "lowpass";
+      reverbTone.frequency.value = 1850;
+      reverb.connect(reverbTone);
+      reverbTone.connect(this.masterGain);
+      this.roomReverb = reverb;
     }
     if (this.ctx.state === "suspended") {
       void this.ctx.resume();
@@ -332,20 +412,27 @@ class GallerySoundEngine {
 
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    // Slight natural stride variation (±2.5%) so repeated steps stay human
-    src.playbackRate.value = 0.975 + Math.random() * 0.05;
+    // Slight natural stride variation (±3%) so repeated steps stay human
+    src.playbackRate.value = 0.97 + Math.random() * 0.06;
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(1.28 + Math.random() * 0.14, now);
+    const dryGain = ctx.createGain();
+    dryGain.gain.setValueAtTime(0.34 + Math.random() * 0.06, now);
 
-    src.connect(gain);
+    src.connect(dryGain);
     if (typeof ctx.createStereoPanner === "function") {
       const panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(isLeft ? -0.09 : 0.09, now);
-      gain.connect(panner);
+      panner.pan.setValueAtTime(isLeft ? -0.08 : 0.08, now);
+      dryGain.connect(panner);
       panner.connect(this.masterGain);
     } else {
-      gain.connect(this.masterGain);
+      dryGain.connect(this.masterGain);
+    }
+
+    if (this.roomReverb) {
+      const wetSend = ctx.createGain();
+      wetSend.gain.setValueAtTime(0.72 + Math.random() * 0.1, now);
+      src.connect(wetSend);
+      wetSend.connect(this.roomReverb);
     }
 
     src.start(now);
