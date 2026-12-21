@@ -44,9 +44,17 @@ class GallerySoundEngine {
     if (!AudioCtx) return null;
     if (!this.ctx) {
       this.ctx = new AudioCtx();
+      const limiter = this.ctx.createDynamicsCompressor();
+      limiter.threshold.value = -6;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.12;
+      limiter.connect(this.ctx.destination);
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.0001;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(limiter);
     }
     if (this.ctx.state === "suspended") {
       void this.ctx.resume();
@@ -63,7 +71,7 @@ class GallerySoundEngine {
     this.padFilter = padFilter;
 
     const padGain = ctx.createGain();
-    padGain.gain.value = 0.24;
+    padGain.gain.value = 0.16;
 
     const lfo = ctx.createOscillator();
     const lfoGain = ctx.createGain();
@@ -110,7 +118,7 @@ class GallerySoundEngine {
       b3 = 0.86650 * b3 + white * 0.3104856;
       b4 = 0.55000 * b4 + white * 0.5329522;
       b5 = -0.7616 * b5 - white * 0.0168980;
-      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.04;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.18;
       b6 = white * 0.115926;
     }
 
@@ -148,7 +156,7 @@ class GallerySoundEngine {
 
     const now = ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(0.22, now, 0.4);
+    this.masterGain.gain.setTargetAtTime(0.82, now, 0.22);
 
     if (playConfirm) {
       this.playTick(520);
@@ -193,8 +201,8 @@ class GallerySoundEngine {
     harm.frequency.exponentialRampToValueAtTime(freq * 1.02, now + 0.055);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.24, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+    gain.gain.linearRampToValueAtTime(0.46, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
 
     const harmGain = ctx.createGain();
     harmGain.gain.value = 0.22;
@@ -209,65 +217,79 @@ class GallerySoundEngine {
     harm.stop(now + 0.095);
   }
 
-  /** Realistic sneaker-on-stone footstep synced to Isaac's left/right footstrike frames. */
+  /** Loud, crisp sneaker-on-stone footstep synced to Isaac's left/right footstrike frames. */
   public playFootstep(foot: "left" | "right"): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const isLeft = foot === "left";
 
-    // 1. Soft heel impact thud on matte gallery slate
+    // 1. Punchy heel impact thud on matte gallery slate
     const thud = ctx.createOscillator();
     const thudGain = ctx.createGain();
     thud.type = "triangle";
-    thud.frequency.setValueAtTime(isLeft ? 122 : 136, now);
-    thud.frequency.exponentialRampToValueAtTime(isLeft ? 46 : 52, now + 0.07);
+    thud.frequency.setValueAtTime(isLeft ? 132 : 148, now);
+    thud.frequency.exponentialRampToValueAtTime(isLeft ? 48 : 54, now + 0.075);
 
     thudGain.gain.setValueAtTime(0.0001, now);
-    thudGain.gain.linearRampToValueAtTime(0.42, now + 0.006);
-    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+    thudGain.gain.linearRampToValueAtTime(0.95, now + 0.005);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
 
     const thudFilter = ctx.createBiquadFilter();
     thudFilter.type = "lowpass";
-    thudFilter.frequency.value = 240;
+    thudFilter.frequency.value = 340;
 
     thud.connect(thudFilter);
     thudFilter.connect(thudGain);
     thudGain.connect(this.masterGain);
     thud.start(now);
-    thud.stop(now + 0.11);
+    thud.stop(now + 0.13);
 
-    // 2. Crisp rubber-sole-on-stone brush transient
+    // 2. Audible mid-range stone tap click so footsteps cut clearly through phone speakers
+    const tap = ctx.createOscillator();
+    const tapGain = ctx.createGain();
+    tap.type = "sine";
+    tap.frequency.setValueAtTime(isLeft ? 340 : 385, now);
+    tap.frequency.exponentialRampToValueAtTime(140, now + 0.032);
+    tapGain.gain.setValueAtTime(0.0001, now);
+    tapGain.gain.linearRampToValueAtTime(0.45, now + 0.003);
+    tapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+    tap.connect(tapGain);
+    tapGain.connect(this.masterGain);
+    tap.start(now);
+    tap.stop(now + 0.05);
+
+    // 3. Crisp rubber-sole-on-stone scuff transient
     if (this.foleyNoiseBuffer) {
       const scuff = ctx.createBufferSource();
       scuff.buffer = this.foleyNoiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.setValueAtTime(isLeft ? 920 : 1080, now + 0.01);
-      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(isLeft ? 980 : 1180, now + 0.008);
+      bp.Q.value = 1.4;
 
       const scuffGain = ctx.createGain();
-      scuffGain.gain.setValueAtTime(0.0001, now + 0.008);
-      scuffGain.gain.linearRampToValueAtTime(0.32, now + 0.02);
-      scuffGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+      scuffGain.gain.setValueAtTime(0.0001, now + 0.006);
+      scuffGain.gain.linearRampToValueAtTime(0.92, now + 0.018);
+      scuffGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
 
       scuff.connect(bp);
       bp.connect(scuffGain);
       scuffGain.connect(this.masterGain);
-      scuff.start(now + 0.008, Math.random() * 1.2, 0.09);
+      scuff.start(now + 0.006, Math.random() * 1.2, 0.12);
     }
   }
 
-  /** Directional hand-swipe / floating-card glide sound synced to project floor scrolling. */
+  /** Loud directional hand-swipe / floating-card glide sound synced to project floor scrolling. */
   public playCardScroll(direction: 1 | -1, intensity = 0.6): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
     const nowMs = performance.now();
-    if (nowMs - this.lastScrollSoundMs < 95) return;
+    if (nowMs - this.lastScrollSoundMs < 90) return;
     this.lastScrollSoundMs = nowMs;
 
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const amp = Math.min(1, Math.max(0.25, intensity));
+    const amp = Math.min(1, Math.max(0.45, intensity));
 
     // 1. Directional air-swipe whoosh matching hand gesture
     if (this.foleyNoiseBuffer) {
@@ -275,41 +297,41 @@ class GallerySoundEngine {
       swipe.buffer = this.foleyNoiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = "bandpass";
-      bp.Q.value = 1.9;
+      bp.Q.value = 1.6;
       if (direction > 0) {
-        bp.frequency.setValueAtTime(340, now);
-        bp.frequency.exponentialRampToValueAtTime(980, now + 0.11);
+        bp.frequency.setValueAtTime(360, now);
+        bp.frequency.exponentialRampToValueAtTime(1150, now + 0.12);
       } else {
-        bp.frequency.setValueAtTime(920, now);
-        bp.frequency.exponentialRampToValueAtTime(320, now + 0.11);
+        bp.frequency.setValueAtTime(1080, now);
+        bp.frequency.exponentialRampToValueAtTime(340, now + 0.12);
       }
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.45 * amp, now + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+      g.gain.linearRampToValueAtTime(0.95 * amp, now + 0.022);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
 
       swipe.connect(bp);
       bp.connect(g);
       g.connect(this.masterGain);
-      swipe.start(now, Math.random() * 1.2, 0.14);
+      swipe.start(now, Math.random() * 1.2, 0.16);
     }
 
-    // 2. Subtle warm tactile card-detent pulse
+    // 2. Crisp tactile card-detent pulse
     const osc = ctx.createOscillator();
     const oscGain = ctx.createGain();
-    osc.type = "sine";
-    const baseFreq = direction > 0 ? 310 : 265;
+    osc.type = "triangle";
+    const baseFreq = direction > 0 ? 340 : 285;
     osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * (direction > 0 ? 1.18 : 0.84), now + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * (direction > 0 ? 1.22 : 0.82), now + 0.065);
     oscGain.gain.setValueAtTime(0.0001, now);
-    oscGain.gain.linearRampToValueAtTime(0.14 * amp, now + 0.008);
-    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    oscGain.gain.linearRampToValueAtTime(0.42 * amp, now + 0.006);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
 
     osc.connect(oscGain);
     oscGain.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + 0.085);
+    osc.stop(now + 0.1);
   }
 
   /** Soft airy chime when Isaac turns to inspect the opposite side. */

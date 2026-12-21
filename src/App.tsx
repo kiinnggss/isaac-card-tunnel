@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { ThreeTunnelCanvas } from "./components/ThreeTunnelCanvas";
 import { IndexOverlay } from "./components/IndexOverlay";
 import { ProjectDossierModal } from "./components/ProjectDossierModal";
@@ -112,9 +112,9 @@ export default function App() {
           autoWalkStartMsRef.current = nowMs;
         }
         const elapsedSec = (nowMs - autoWalkStartMsRef.current) / 1000;
-        const HOLD_SEC = 0.65;
-        const WALK_SEC = 5.0;
-        const TURN_SEC = 1.35;
+        const HOLD_SEC = 0.75;
+        const WALK_SEC = 7.4;
+        const TURN_SEC = 1.45;
         let nextProgress = 0;
 
         if (elapsedSec <= HOLD_SEC) {
@@ -328,6 +328,23 @@ export default function App() {
     }
   };
 
+  const handleReplayWalk = useCallback(() => {
+    setIndexOpen(false);
+    setDossierProject(null);
+    setSteppingInto(false);
+    if (!gallerySound.isEnabled()) {
+      gallerySound.enable(false);
+      setSoundOn(true);
+    }
+    targetProgressRef.current = 0;
+    currentProgressRef.current = 0;
+    setRenderProgress(0);
+    if (!prefersReducedMotion) {
+      autoWalkStartMsRef.current = null;
+      autoWalkActiveRef.current = true;
+    }
+  }, [prefersReducedMotion]);
+
   const handleToggleSound = () => {
     const next = gallerySound.toggle();
     setSoundOn(next);
@@ -382,22 +399,23 @@ export default function App() {
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6">
         <button
           type="button"
-          onClick={() => {
-            targetProgressRef.current = 0;
-            currentProgressRef.current = 0;
-            setRenderProgress(0);
-            if (!prefersReducedMotion) {
-              autoWalkStartMsRef.current = null;
-              autoWalkActiveRef.current = true;
-            }
-            gallerySound.playTick(320);
-          }}
+          onClick={handleReplayWalk}
           className="pointer-events-auto cursor-pointer font-serif text-lg tracking-[0.02em] text-[#F5F2EB]/92 drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)] transition hover:text-white sm:text-xl"
         >
           {PROFILE.brand}
         </button>
 
-        <div className="pointer-events-auto flex items-center gap-3.5 sm:gap-4">
+        <div className="pointer-events-auto flex items-center gap-3 sm:gap-4">
+          <button
+            type="button"
+            onClick={handleReplayWalk}
+            aria-label="Replay entrance walk"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-black/45 px-3 py-1 font-sans text-xs tracking-[0.04em] text-[#F5F2EB]/92 backdrop-blur-sm drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)] transition hover:border-white/45 hover:bg-white/10 hover:text-white"
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>Replay</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setIndexOpen(true)}
@@ -406,7 +424,7 @@ export default function App() {
             Index
           </button>
 
-          <span className="block h-px w-8 bg-white/30 sm:w-10" aria-hidden="true" />
+          <span className="hidden h-px w-6 bg-white/30 sm:block sm:w-8" aria-hidden="true" />
 
           <button
             type="button"
