@@ -3,7 +3,8 @@ import type { TunnelProject } from "../data/portfolio";
 
 const TEX_W = 1024;
 const TEX_H = 640;
-const CANVAS_SCALE = 1.25;
+const CANVAS_SCALE =
+  typeof window !== "undefined" && window.innerWidth < 768 ? 0.75 : 1.15;
 const CORNER_RADIUS = 24;
 
 function wrapLines(

@@ -41,9 +41,16 @@ export default function App() {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const initialProgress = readInitialProgress(prefersReducedMotion);
+  const hasExplicitProgressParam =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("progress") !== null;
 
   const targetProgressRef = useRef<number>(initialProgress);
   const currentProgressRef = useRef<number>(initialProgress);
+  const autoWalkActiveRef = useRef<boolean>(
+    !prefersReducedMotion && !hasExplicitProgressParam && initialProgress < CRANE_END
+  );
+  const autoWalkStartMsRef = useRef<number | null>(null);
   const lastActiveIndexRef = useRef<number>(
     clamp(Math.round(Math.max(0, initialProgress - CRANE_END)), 0, TUNNEL_PROJECTS.length - 1)
   );
@@ -81,6 +88,7 @@ export default function App() {
   useEffect(() => {
     window.__setTunnelProgress = (nextProgress: number) => {
       if (!Number.isFinite(nextProgress)) return;
+      autoWalkActiveRef.current = false;
       const clamped = clamp(nextProgress, 0, MAX_PROGRESS);
       targetProgressRef.current = clamped;
       currentProgressRef.current = clamped;
@@ -91,11 +99,46 @@ export default function App() {
     };
   }, []);
 
-  // Smooth spring animation loop
+  // Automatic cinematic walk-in (0.35s hold -> 2.35s steady stride walk -> 0.70s Arrival Ring turn -> project floor)
+  // plus smooth spring animation loop once the user browses projects.
   useEffect(() => {
     let rafId = 0;
 
-    const tick = () => {
+    const tick = (nowMs: number) => {
+      if (autoWalkActiveRef.current) {
+        if (autoWalkStartMsRef.current === null) {
+          autoWalkStartMsRef.current = nowMs;
+        }
+        const elapsedSec = (nowMs - autoWalkStartMsRef.current) / 1000;
+        const HOLD_SEC = 0.35;
+        const WALK_SEC = 2.35;
+        const TURN_SEC = 0.75;
+        let nextProgress = 0;
+
+        if (elapsedSec <= HOLD_SEC) {
+          nextProgress = 0;
+        } else if (elapsedSec <= HOLD_SEC + WALK_SEC) {
+          const wt = (elapsedSec - HOLD_SEC) / WALK_SEC;
+          nextProgress = wt * (CRANE_END * 0.8);
+        } else if (elapsedSec <= HOLD_SEC + WALK_SEC + TURN_SEC) {
+          const tt = (elapsedSec - HOLD_SEC - WALK_SEC) / TURN_SEC;
+          nextProgress = CRANE_END * (0.8 + tt * 0.2);
+        } else {
+          nextProgress = CRANE_END;
+          autoWalkActiveRef.current = false;
+        }
+
+        targetProgressRef.current = nextProgress;
+        currentProgressRef.current = nextProgress;
+        setRenderProgress(nextProgress);
+        gallerySound.updateMotion(
+          elapsedSec > HOLD_SEC && elapsedSec < HOLD_SEC + WALK_SEC ? 0.55 : 0.15,
+          clamp(nextProgress / CRANE_END, 0, 1)
+        );
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
       const target = targetProgressRef.current;
       const current = currentProgressRef.current;
       const diff = target - current;
@@ -129,12 +172,14 @@ export default function App() {
   }, [prefersReducedMotion]);
 
   const jumpToFloor = useCallback((projectIndex = 0) => {
+    autoWalkActiveRef.current = false;
     const clamped = clamp(projectIndex, 0, TUNNEL_PROJECTS.length - 1);
     targetProgressRef.current = CRANE_END + clamped;
     gallerySound.playTick(420);
   }, []);
 
   const stepProject = useCallback((delta: number) => {
+    autoWalkActiveRef.current = false;
     const current = targetProgressRef.current;
     if (current < CRANE_END) {
       targetProgressRef.current = CRANE_END;
@@ -175,16 +220,22 @@ export default function App() {
     setSteppingInto(false);
   }, []);
 
-  // Wheel navigation
+  // Wheel navigation (keeps user on the project floor once arrived so casual upward flicks never leave the projects)
   useEffect(() => {
     const onWheel = (e: WheelEvent) => {
       if (modalOpen) return;
       e.preventDefault();
+      if (autoWalkActiveRef.current) {
+        autoWalkActiveRef.current = false;
+        targetProgressRef.current = CRANE_END;
+        return;
+      }
       const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       const sensitivity = 0.0018;
+      const minFloor = currentProgressRef.current >= CRANE_END - 0.1 ? CRANE_END : 0;
       targetProgressRef.current = clamp(
         targetProgressRef.current + delta * sensitivity,
-        0,
+        minFloor,
         MAX_PROGRESS
       );
     };
@@ -238,12 +289,14 @@ export default function App() {
     }
 
     if (dragStartRef.current && !modalOpen) {
+      autoWalkActiveRef.current = false;
       const dx = e.clientX - dragStartRef.current.x;
       const dy = e.clientY - dragStartRef.current.y;
       const primaryDelta = Math.abs(dy) > Math.abs(dx) ? -dy : -dx;
+      const minFloor = dragStartRef.current.progress >= CRANE_END - 0.1 ? CRANE_END : 0;
       targetProgressRef.current = clamp(
         dragStartRef.current.progress + primaryDelta * 0.0055,
-        0,
+        minFloor,
         MAX_PROGRESS
       );
     }
@@ -329,6 +382,12 @@ export default function App() {
           type="button"
           onClick={() => {
             targetProgressRef.current = 0;
+            currentProgressRef.current = 0;
+            setRenderProgress(0);
+            if (!prefersReducedMotion) {
+              autoWalkStartMsRef.current = null;
+              autoWalkActiveRef.current = true;
+            }
             gallerySound.playTick(320);
           }}
           className="pointer-events-auto cursor-pointer font-serif text-lg tracking-[0.02em] text-[#F5F2EB]/92 drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)] transition hover:text-white sm:text-xl"

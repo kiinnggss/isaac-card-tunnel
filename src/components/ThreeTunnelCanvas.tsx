@@ -5,6 +5,8 @@ import { mountCanvas2DTunnel } from "../lib/canvas2dTunnel";
 import { createProjectCardTextures } from "../lib/cardTextures";
 import { FLOOR_WORLD_RADIUS, createArchitecturalFloorCanvas } from "../lib/floorMapTexture";
 import {
+  SPRITE_COLS,
+  SPRITE_ROWS,
   VIDEO_AVATAR_ASPECT,
   VIDEO_FEET_V,
   VIDEO_VISIBLE_H_FRAC,
@@ -139,10 +141,14 @@ export function ThreeTunnelCanvas({
     const container = containerRef.current;
     if (!container || mode !== "webgl") return;
 
+    const initW = Math.max(1, container.clientWidth || window.innerWidth);
+    const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    const isMobileInit = initW < 768;
+
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !isMobileInit,
         alpha: false,
         powerPreference: "default",
         failIfMajorPerformanceCaveat: false,
@@ -152,9 +158,7 @@ export function ThreeTunnelCanvas({
       return;
     }
 
-    const initW = Math.max(1, container.clientWidth || window.innerWidth);
-    const initH = Math.max(1, container.clientHeight || window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initW < 768 ? 2.25 : 2.0));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileInit ? 1.5 : 2.0));
     renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -194,8 +198,8 @@ export function ThreeTunnelCanvas({
     rimLight.position.set(2.8, 4.2, 5.2);
     scene.add(rimLight);
 
-    // --- Full-rotunda architectural floor map (spans entire 17.5m amphitheater with mapped directional trail) ---
-    const floorCanvas = createArchitecturalFloorCanvas(2048);
+    // --- Full-rotunda architectural floor map (1024 on mobile for low iOS RAM, 2048 on desktop) ---
+    const floorCanvas = createArchitecturalFloorCanvas(isMobileInit ? 1024 : 2048);
     const floorTex = new THREE.CanvasTexture(floorCanvas);
     floorTex.colorSpace = THREE.SRGBColorSpace;
     floorTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -258,7 +262,7 @@ export function ThreeTunnelCanvas({
     const spotlightMesh = new THREE.Mesh(spotGeo, spotMat);
     spotlightGroup.add(spotlightMesh);
 
-    // --- Single stacked-alpha H.264 MP4 avatar atlas (universal iOS Safari, Android Chrome & Desktop transparency) ---
+    // --- Pure transparent WebP sprite-sheet avatar rig (zero <video> elements, 100% iOS/Android safe) ---
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -272,52 +276,29 @@ export function ThreeTunnelCanvas({
     scene.add(avatarGroup);
 
     const posterTex = new THREE.Texture(videoRig.poster);
-    posterTex.colorSpace = THREE.NoColorSpace;
+    posterTex.colorSpace = THREE.SRGBColorSpace;
+    posterTex.generateMipmaps = false;
+    posterTex.minFilter = THREE.LinearFilter;
+    posterTex.magFilter = THREE.LinearFilter;
 
-    const atlasTex = new THREE.VideoTexture(videoRig.video);
-    atlasTex.colorSpace = THREE.NoColorSpace;
-    atlasTex.minFilter = THREE.LinearFilter;
-    atlasTex.magFilter = THREE.LinearFilter;
-    atlasTex.generateMipmaps = false;
+    const sheetTextures: [THREE.Texture, THREE.Texture] = [
+      new THREE.Texture(videoRig.sheets[0]),
+      new THREE.Texture(videoRig.sheets[1]),
+    ];
+    const sheetUploaded: [boolean, boolean] = [false, false];
+    sheetTextures.forEach((tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.repeat.set(1 / SPRITE_COLS, 1 / SPRITE_ROWS);
+    });
 
     const avatarGeo = new THREE.PlaneGeometry(videoW, videoH);
-    const avatarUniforms = {
-      uMap: { value: posterTex as THREE.Texture },
-      uTint: { value: new THREE.Color(1, 1, 1) },
-      uStacked: { value: 0.0 },
-    };
-    const avatarMat = new THREE.ShaderMaterial({
-      uniforms: avatarUniforms,
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform sampler2D uMap;
-        uniform vec3 uTint;
-        uniform float uStacked;
-        varying vec2 vUv;
-        void main() {
-          if (uStacked > 0.5) {
-            float safeV = clamp(vUv.y, 0.003, 0.997);
-            vec2 rgbUv = vec2(vUv.x, 0.5 + safeV * 0.5);
-            vec2 alphaUv = vec2(vUv.x, safeV * 0.5);
-            vec3 rgb = texture2D(uMap, rgbUv).rgb;
-            float rawA = texture2D(uMap, alphaUv).r;
-            float alpha = smoothstep(0.08, 0.92, rawA);
-            if (alpha < 0.02) discard;
-            gl_FragColor = vec4(rgb * uTint, alpha);
-          } else {
-            vec4 tex = texture2D(uMap, vUv);
-            if (tex.a < 0.02) discard;
-            gl_FragColor = vec4(tex.rgb * uTint, tex.a);
-          }
-        }
-      `,
+    const avatarMat = new THREE.MeshBasicMaterial({
+      map: posterTex,
       transparent: true,
+      alphaTest: 0.02,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -387,7 +368,7 @@ export function ThreeTunnelCanvas({
       const h = Math.max(1, container.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, w < 768 ? 2.25 : 2.0));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, w < 768 ? 1.5 : 2.0));
       renderer.setSize(w, h);
     };
     window.addEventListener("resize", handleResize);
@@ -451,17 +432,25 @@ export function ThreeTunnelCanvas({
         dt,
       });
 
-      const activeVideo = videoRig.getActiveVideo();
-      if (activeVideo) {
-        if (avatarUniforms.uMap.value !== atlasTex) {
-          avatarUniforms.uMap.value = atlasTex;
-          avatarUniforms.uStacked.value = 1.0;
+      const spriteFrame = videoRig.getFrameInfo();
+      if (spriteFrame) {
+        const tex = sheetTextures[spriteFrame.sheetIndex];
+        if (!sheetUploaded[spriteFrame.sheetIndex]) {
+          tex.needsUpdate = true;
+          sheetUploaded[spriteFrame.sheetIndex] = true;
         }
-        atlasTex.needsUpdate = true;
-        avatarPlane.scale.x = videoRig.getActiveAspect() / VIDEO_AVATAR_ASPECT;
-        avatarPlane.position.x = videoRig.getActiveFootOffsetX();
+        tex.offset.set(
+          spriteFrame.col / SPRITE_COLS,
+          1 - (spriteFrame.row + 1) / SPRITE_ROWS
+        );
+        if (avatarMat.map !== tex) {
+          avatarMat.map = tex;
+          avatarMat.needsUpdate = true;
+        }
+        avatarPlane.scale.x = 1;
+        avatarPlane.position.x = spriteFrame.footOffsetX;
         avatarPlane.visible = true;
-      } else if (state.descent < 0.9 && avatarUniforms.uMap.value === posterTex && videoRig.isPosterReady()) {
+      } else if (state.descent < 0.9 && avatarMat.map === posterTex && videoRig.isPosterReady()) {
         if (!posterUploaded) {
           posterTex.needsUpdate = true;
           posterUploaded = true;
@@ -489,7 +478,7 @@ export function ThreeTunnelCanvas({
       overheadSpot.target.position.set(0, 0, frame.avatarPos.z);
       overheadSpot.target.updateMatrixWorld();
       const warmTint = frame.liftAlpha * 0.055;
-      avatarUniforms.uTint.value.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
+      avatarMat.color.setRGB(1 + warmTint, 1 + warmTint * 0.55, 1 - warmTint * 0.25);
       contactMat.opacity = 0.92;
 
       cardBounceLight.position.set(
@@ -512,7 +501,7 @@ export function ThreeTunnelCanvas({
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       textures.forEach((t) => t.dispose());
       videoRig.dispose();
-      atlasTex.dispose();
+      sheetTextures.forEach((t) => t.dispose());
       posterTex.dispose();
       avatarGeo.dispose();
       avatarMat.dispose();
