@@ -26,13 +26,13 @@ export interface CameraKeyframe {
   fov: number;
 }
 
-export const WALKWAY_START_Z = 12.2;
+export const WALKWAY_START_Z = 8.8;
 
 export const DESKTOP_KEYFRAMES: readonly CameraKeyframe[] = [
   // Beat 0: elevated entrance framing showing Isaac on the Entry Pad + full mapped floor trail and chevrons ahead
-  { u: 0.0, pos: [0.0, 2.25, 16.4], look: [0.0, 1.32, -4.5], fov: 56 },
-  // Beat 1 (01 / 03): walking down the mapped corridor behind Isaac's shoulders as slab seams pass underfoot
-  { u: 0.38, pos: [0.0, 1.96, 11.4], look: [-0.22, 1.54, -8.5], fov: 55 },
+  { u: 0.0, pos: [0.0, 2.15, 13.0], look: [0.0, 1.35, -4.5], fov: 56 },
+  // Beat 1 (01 / 03): strolling down the mapped corridor behind Isaac's shoulders as slab seams pass underfoot
+  { u: 0.4, pos: [0.0, 1.92, 9.2], look: [-0.25, 1.54, -8.0], fov: 55 },
   // Beat 2 (03 / 03): approaching the central Arrival Ring as the amphitheater wall grows large ahead
   { u: 0.8, pos: [-0.14, 1.66, 5.1], look: [-0.72, 1.64, -6.5], fov: 54 },
   // Beat 3 (floor 01 / 09 .. 09 / 09): arrived on the Arrival Ring, Isaac sideways facing the lifted card on his left
@@ -40,8 +40,8 @@ export const DESKTOP_KEYFRAMES: readonly CameraKeyframe[] = [
 ];
 
 export const MOBILE_KEYFRAMES: readonly CameraKeyframe[] = [
-  { u: 0.0, pos: [0.0, 2.35, 16.8], look: [0.0, 1.4, -4.5], fov: 62 },
-  { u: 0.38, pos: [0.0, 2.02, 11.8], look: [0.0, 1.62, -8.5], fov: 60 },
+  { u: 0.0, pos: [0.0, 2.25, 13.4], look: [0.0, 1.42, -4.5], fov: 62 },
+  { u: 0.4, pos: [0.0, 1.98, 9.6], look: [0.0, 1.62, -8.0], fov: 60 },
   { u: 0.8, pos: [0.0, 1.72, 5.4], look: [0.0, 1.78, -6.2], fov: 58 },
   { u: 1.0, pos: [0.0, 1.62, 4.45], look: [0.0, 1.86, -4.5], fov: 56 },
 ];

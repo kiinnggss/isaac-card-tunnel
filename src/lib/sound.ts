@@ -4,6 +4,8 @@ class GallerySoundEngine {
   private whooshGain: GainNode | null = null;
   private whooshFilter: BiquadFilterNode | null = null;
   private padFilter: BiquadFilterNode | null = null;
+  private foleyNoiseBuffer: AudioBuffer | null = null;
+  private lastScrollSoundMs = 0;
   private ambienceStarted = false;
   private enabled = false;
   private userMuted = false;
@@ -112,6 +114,8 @@ class GallerySoundEngine {
       b6 = white * 0.115926;
     }
 
+    this.foleyNoiseBuffer = noiseBuffer;
+
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer;
     noise.loop = true;
@@ -203,6 +207,109 @@ class GallerySoundEngine {
     harm.start(now);
     osc.stop(now + 0.095);
     harm.stop(now + 0.095);
+  }
+
+  /** Realistic sneaker-on-stone footstep synced to Isaac's left/right footstrike frames. */
+  public playFootstep(foot: "left" | "right"): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const isLeft = foot === "left";
+
+    // 1. Soft heel impact thud on matte gallery slate
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = "triangle";
+    thud.frequency.setValueAtTime(isLeft ? 122 : 136, now);
+    thud.frequency.exponentialRampToValueAtTime(isLeft ? 46 : 52, now + 0.07);
+
+    thudGain.gain.setValueAtTime(0.0001, now);
+    thudGain.gain.linearRampToValueAtTime(0.42, now + 0.006);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+    const thudFilter = ctx.createBiquadFilter();
+    thudFilter.type = "lowpass";
+    thudFilter.frequency.value = 240;
+
+    thud.connect(thudFilter);
+    thudFilter.connect(thudGain);
+    thudGain.connect(this.masterGain);
+    thud.start(now);
+    thud.stop(now + 0.11);
+
+    // 2. Crisp rubber-sole-on-stone brush transient
+    if (this.foleyNoiseBuffer) {
+      const scuff = ctx.createBufferSource();
+      scuff.buffer = this.foleyNoiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(isLeft ? 920 : 1080, now + 0.01);
+      bp.Q.value = 1.6;
+
+      const scuffGain = ctx.createGain();
+      scuffGain.gain.setValueAtTime(0.0001, now + 0.008);
+      scuffGain.gain.linearRampToValueAtTime(0.32, now + 0.02);
+      scuffGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+
+      scuff.connect(bp);
+      bp.connect(scuffGain);
+      scuffGain.connect(this.masterGain);
+      scuff.start(now + 0.008, Math.random() * 1.2, 0.09);
+    }
+  }
+
+  /** Directional hand-swipe / floating-card glide sound synced to project floor scrolling. */
+  public playCardScroll(direction: 1 | -1, intensity = 0.6): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastScrollSoundMs < 95) return;
+    this.lastScrollSoundMs = nowMs;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const amp = Math.min(1, Math.max(0.25, intensity));
+
+    // 1. Directional air-swipe whoosh matching hand gesture
+    if (this.foleyNoiseBuffer) {
+      const swipe = ctx.createBufferSource();
+      swipe.buffer = this.foleyNoiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 1.9;
+      if (direction > 0) {
+        bp.frequency.setValueAtTime(340, now);
+        bp.frequency.exponentialRampToValueAtTime(980, now + 0.11);
+      } else {
+        bp.frequency.setValueAtTime(920, now);
+        bp.frequency.exponentialRampToValueAtTime(320, now + 0.11);
+      }
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.45 * amp, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+      swipe.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      swipe.start(now, Math.random() * 1.2, 0.14);
+    }
+
+    // 2. Subtle warm tactile card-detent pulse
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = "sine";
+    const baseFreq = direction > 0 ? 310 : 265;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * (direction > 0 ? 1.18 : 0.84), now + 0.06);
+    oscGain.gain.setValueAtTime(0.0001, now);
+    oscGain.gain.linearRampToValueAtTime(0.14 * amp, now + 0.008);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+
+    osc.connect(oscGain);
+    oscGain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.085);
   }
 
   /** Soft airy chime when Isaac turns to inspect the opposite side. */

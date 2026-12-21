@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { WALKWAY_START_Z } from "./tunnelMath";
+import { gallerySound } from "./sound";
 
 /**
  * Pure transparent WebP sprite-sheet avatar rig (ZERO <video> elements).
@@ -114,7 +116,9 @@ export function createVideoIsaacRig(
   let lastSteppingInto = false;
   let floorLocked = false;
   let tapElapsed = -1;
-  const TAP_DURATION = 0.72; // 12 frames at ~16.7 fps
+  let lastFootHalfStep = -1;
+  let lastScrollSoundIndex = 0;
+  const TAP_DURATION = 0.85; // 12 frames at ~14 fps
 
   const setClipPhase = (id: AvatarClipId, normalizedPhase: number) => {
     activeId = id;
@@ -173,11 +177,18 @@ export function createVideoIsaacRig(
       tapElapsed = -1;
     }
 
-    // PHASE 1 (u < 0.80): 1-to-1 floor-distance locked walk down the walkway (zero sliding)
+    // PHASE 1 (u < 0.80): 1-to-1 floor-distance locked walk down the walkway (1.65m per 2-step stride cycle)
     if (!floorLocked && u < 0.8) {
       tapElapsed = -1;
-      const walkedMeters = Math.max(0, 12.2 - input.avatarZ);
-      const stridePhase = ((walkedMeters / 1.45) % 1 + 1) % 1;
+      const walkedMeters = Math.max(0, WALKWAY_START_Z - input.avatarZ);
+      const halfStepIndex = Math.floor((walkedMeters + 0.35) / 0.825);
+      if (walkedMeters > 0.15 && halfStepIndex !== lastFootHalfStep) {
+        if (lastFootHalfStep >= 0) {
+          gallerySound.playFootstep(halfStepIndex % 2 === 0 ? "left" : "right");
+        }
+        lastFootHalfStep = halfStepIndex;
+      }
+      const stridePhase = ((walkedMeters / 1.65) % 1 + 1) % 1;
       setClipPhase("walk-away", stridePhase);
       return;
     }
@@ -201,7 +212,13 @@ export function createVideoIsaacRig(
       }
     }
 
-    const swipePhase = ((input.continuousIndex * 0.65) % 1 + 1) % 1;
+    const scrollDelta = input.continuousIndex - lastScrollSoundIndex;
+    if (Math.abs(scrollDelta) >= 0.32) {
+      gallerySound.playCardScroll(scrollDelta > 0 ? 1 : -1, Math.min(1, Math.abs(scrollDelta) * 1.4));
+      lastScrollSoundIndex = input.continuousIndex;
+    }
+
+    const swipePhase = ((input.continuousIndex * 0.45) % 1 + 1) % 1;
     setClipPhase("side-scroll", swipePhase);
   };
 

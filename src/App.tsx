@@ -73,10 +73,12 @@ export default function App() {
         setSoundOn(true);
       }
     };
+    window.addEventListener("touchstart", unlock, { passive: true });
     window.addEventListener("pointerdown", unlock, { passive: true });
     window.addEventListener("wheel", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
     return () => {
+      window.removeEventListener("touchstart", unlock);
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("wheel", unlock);
       window.removeEventListener("keydown", unlock);
@@ -110,9 +112,9 @@ export default function App() {
           autoWalkStartMsRef.current = nowMs;
         }
         const elapsedSec = (nowMs - autoWalkStartMsRef.current) / 1000;
-        const HOLD_SEC = 0.35;
-        const WALK_SEC = 2.35;
-        const TURN_SEC = 0.75;
+        const HOLD_SEC = 0.65;
+        const WALK_SEC = 5.0;
+        const TURN_SEC = 1.35;
         let nextProgress = 0;
 
         if (elapsedSec <= HOLD_SEC) {

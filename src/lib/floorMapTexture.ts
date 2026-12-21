@@ -174,9 +174,9 @@ export function createArchitecturalFloorCanvas(size = 2048): HTMLCanvasElement {
     drawChevron(z, 0.34 + idx * 0.08, 1.0);
   });
 
-  // 5. Entry Departure Pad at z = +12.2m (corner brackets + threshold bar)
-  const padTop = toY(11.45);
-  const padBot = toY(12.95);
+  // 5. Entry Departure Pad at z = +8.8m (matching WALKWAY_START_Z)
+  const padTop = toY(8.05);
+  const padBot = toY(9.55);
   const padL = toX(-1.58);
   const padR = toX(1.58);
   const bLen = toPx(0.42);
