@@ -117,6 +117,7 @@ export function createVideoIsaacRig(
   let floorLocked = false;
   let tapElapsed = -1;
   let lastFootHalfStep = -1;
+  let arrivalStepPlayed = false;
   let lastScrollSoundIndex = 0;
   const TAP_DURATION = 0.85; // 12 frames at ~14 fps
 
@@ -180,11 +181,13 @@ export function createVideoIsaacRig(
     // PHASE 1 (u < 0.80): 1-to-1 floor-distance locked walk down the walkway (1.65m per 2-step stride cycle)
     if (!floorLocked && u < 0.8) {
       tapElapsed = -1;
+      arrivalStepPlayed = false;
       const walkedMeters = Math.max(0, WALKWAY_START_Z - input.avatarZ);
       const halfStepIndex = Math.floor((walkedMeters + 0.35) / 0.825);
       if (walkedMeters > 0.15 && halfStepIndex !== lastFootHalfStep) {
         if (lastFootHalfStep >= 0) {
-          gallerySound.playFootstep(halfStepIndex % 2 === 0 ? "left" : "right");
+          const depth = Math.min(1, Math.max(0, u / 0.8));
+          gallerySound.playFootstep(halfStepIndex % 2 === 0 ? "left" : "right", depth);
         }
         lastFootHalfStep = halfStepIndex;
       }
@@ -196,6 +199,10 @@ export function createVideoIsaacRig(
     // PHASE 2 (0.80 <= u < 0.90): smooth Arrival Turn on the Arrival Ring
     if (!floorLocked && u < 0.9) {
       tapElapsed = -1;
+      if (!arrivalStepPlayed && lastFootHalfStep >= 0) {
+        arrivalStepPlayed = true;
+        gallerySound.playFootstep(lastFootHalfStep % 2 === 0 ? "right" : "left", 1, true);
+      }
       const turnPhase = Math.max(0, Math.min(1, (u - 0.8) / 0.1));
       setClipPhase("walk-to-side", turnPhase);
       return;

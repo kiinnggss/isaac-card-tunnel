@@ -206,7 +206,7 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
     year: "2026",
     role: "Full-Stack Engineer",
     category: "Media Streaming & PWA",
-    liveUrl: "https://video-downloader-7e07c.containers.snapdeploy.app",
+    liveUrl: "https://kiinnggss.prod.page/",
     repoUrl: "https://github.com/kiinnggss/video-downloader",
     liveLabel: "Open Crystal",
     cardBg: "#F2EDE4",

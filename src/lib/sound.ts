@@ -29,33 +29,36 @@ function trimLeadingSilence(ctx: AudioContext, buffer: AudioBuffer): AudioBuffer
   return trimmed;
 }
 
-/** Synthesize a stereo empty-room impulse response with early wall reflections and a warm 1.85s hall tail. */
+/** Synthesize a stereo empty stone-rotunda impulse response with prime-spaced alternating reflections and dual-band decay. */
 function buildEmptyRoomImpulse(ctx: AudioContext): AudioBuffer {
   const sr = ctx.sampleRate;
-  const duration = 1.85;
+  const duration = 1.95;
   const length = Math.floor(sr * duration);
   const ir = ctx.createBuffer(2, length, sr);
 
+  // Prime-ratio early reflections with alternating polarity avoid comb-filter ringing
   const tapsByChannel: [number, number][][] = [
     [
-      [0.022, 0.58],
-      [0.044, 0.45],
-      [0.072, 0.36],
-      [0.108, 0.28],
-      [0.156, 0.21],
-      [0.215, 0.15],
+      [0.017, 0.46],
+      [0.029, -0.38],
+      [0.047, 0.31],
+      [0.071, -0.26],
+      [0.103, 0.21],
+      [0.149, -0.15],
+      [0.197, 0.11],
     ],
     [
-      [0.027, 0.55],
-      [0.051, 0.43],
-      [0.081, 0.34],
-      [0.119, 0.27],
-      [0.169, 0.2],
-      [0.229, 0.14],
+      [0.019, -0.44],
+      [0.037, 0.36],
+      [0.059, -0.29],
+      [0.083, 0.24],
+      [0.113, -0.19],
+      [0.163, 0.14],
+      [0.211, -0.1],
     ],
   ];
 
-  let seed = 0x2f6e2b1;
+  let seed = 0x51a7b3c9;
   const nextRand = (): number => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return (seed / 0xffffffff) * 2 - 1;
@@ -68,22 +71,27 @@ function buildEmptyRoomImpulse(ctx: AudioContext): AudioBuffer {
       if (pos < length) raw[pos] += amp;
     }
 
-    const tailStart = Math.floor(0.028 * sr);
-    let lp = 0;
+    // Dual-band diffuse hall tail: mid frequencies absorb faster (0.32s) than warm stone lows (0.68s)
+    const tailStart = Math.floor(0.024 * sr);
+    let lpLow = 0;
+    let lpMid = 0;
     for (let i = tailStart; i < length; i++) {
-      const t = i / sr;
-      const env = Math.exp(-t / 0.52) * 0.28;
-      const sample = nextRand() * env;
-      lp = lp * 0.8 + sample * 0.2;
-      raw[i] += lp;
+      const t = (i - tailStart) / sr;
+      const onset = Math.min(1, t / 0.045);
+      const sample = nextRand();
+      lpLow = lpLow * 0.94 + sample * 0.06;
+      lpMid = lpMid * 0.72 + sample * 0.28;
+      const lowPart = lpLow * Math.exp(-t / 0.68) * 0.42;
+      const midPart = (lpMid - lpLow) * Math.exp(-t / 0.32) * 0.26;
+      raw[i] += onset * (lowPart + midPart);
     }
 
-    // One-pole wall damping so reflections sound like matte stone walls, not metallic flutter
+    // Gentle stone wall absorption
     const out = ir.getChannelData(ch);
     let prev = 0;
     let peak = 0;
     for (let i = 0; i < length; i++) {
-      prev = prev * 0.62 + raw[i] * 0.38;
+      prev = prev * 0.45 + raw[i] * 0.55;
       out[i] = prev;
       const abs = Math.abs(prev);
       if (abs > peak) peak = abs;
@@ -386,11 +394,18 @@ class GallerySoundEngine {
     harm.stop(now + 0.095);
   }
 
-  /** Real recorded hard-sole tunnel footsteps synced to Isaac's alternating left and right strikes. */
-  public playFootstep(foot: "left" | "right"): void {
+  /**
+   * Real recorded stone-tunnel footsteps with cinema distance recession, air absorption,
+   * subtle gait asymmetry, and stereo empty-room reflections.
+   * @param foot Left or right strike
+   * @param depth Normalized walk-in depth from 0 (near camera) to 1 (deep in the gallery)
+   * @param isSettling Softer weight-plant step when stopping to turn sideways
+   */
+  public playFootstep(foot: "left" | "right", depth = 0, isSettling = false): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
     const isLeft = foot === "left";
+    const d = Math.min(1, Math.max(0, depth));
     const bank = isLeft
       ? this.leftStepBuffers.length > 0
         ? this.leftStepBuffers
@@ -408,34 +423,50 @@ class GallerySoundEngine {
       ? this.leftStepCursor++ % bank.length
       : this.rightStepCursor++ % bank.length;
     const buffer = bank[idx];
-    const now = ctx.currentTime;
+    // Micro-timing variance (0..16ms) breaks up metronomic cadence
+    const startAt = ctx.currentTime + (isSettling ? 0.015 : Math.random() * 0.016);
 
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    // Slight natural stride variation (±3%) so repeated steps stay human
-    src.playbackRate.value = 0.97 + Math.random() * 0.06;
+    src.playbackRate.value = isSettling
+      ? 0.94 + Math.random() * 0.03
+      : 0.97 + Math.random() * 0.06;
+
+    // Subtle left/right gait weight contrast and distance attenuation as Isaac walks deeper in
+    const gaitWeight = (isLeft ? 1.0 : 0.92) * (0.95 + Math.random() * 0.1);
+    const settleScale = isSettling ? 0.68 : 1.0;
+
+    // Direct path: air absorption rolls off highs and dry level recedes with depth
+    const airFilter = ctx.createBiquadFilter();
+    airFilter.type = "lowpass";
+    airFilter.frequency.setValueAtTime(3200 - 1550 * d, startAt);
 
     const dryGain = ctx.createGain();
-    dryGain.gain.setValueAtTime(0.34 + Math.random() * 0.06, now);
+    dryGain.gain.setValueAtTime(0.36 * (1 - 0.48 * d) * gaitWeight * settleScale, startAt);
 
-    src.connect(dryGain);
+    src.connect(airFilter);
+    airFilter.connect(dryGain);
     if (typeof ctx.createStereoPanner === "function") {
       const panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(isLeft ? -0.08 : 0.08, now);
+      // Stereo separation narrows slightly as the walker moves farther away
+      const panAmount = (isLeft ? -0.1 : 0.1) * (1 - 0.55 * d);
+      panner.pan.setValueAtTime(panAmount, startAt);
       dryGain.connect(panner);
       panner.connect(this.masterGain);
     } else {
       dryGain.connect(this.masterGain);
     }
 
+    // Empty-room send recedes much slower than direct sound so the room opens up with distance
     if (this.roomReverb) {
       const wetSend = ctx.createGain();
-      wetSend.gain.setValueAtTime(0.72 + Math.random() * 0.1, now);
+      const wetSettle = isSettling ? 0.72 : 1.0;
+      wetSend.gain.setValueAtTime(0.64 * (1 - 0.18 * d) * gaitWeight * wetSettle, startAt);
       src.connect(wetSend);
       wetSend.connect(this.roomReverb);
     }
 
-    src.start(now);
+    src.start(startAt);
   }
 
   /** Loud directional hand-swipe / floating-card glide sound synced to project floor scrolling. */
