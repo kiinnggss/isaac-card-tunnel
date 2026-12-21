@@ -83,11 +83,11 @@ export function IndexOverlay({
                       onJumpToProject(idx);
                       onClose();
                     }}
-                    className="group flex w-full cursor-pointer items-baseline justify-between gap-4 py-3.5 text-left transition hover:pl-2"
+                    className="group flex w-full cursor-pointer items-baseline justify-between gap-4 py-3.5 text-left transition-colors"
                   >
-                    <div className="flex items-baseline gap-4">
+                    <div className="flex items-baseline gap-4 transition-transform duration-200 ease-out group-hover:translate-x-1.5">
                       <span
-                        className={`font-mono text-xs ${
+                        className={`font-mono text-xs tabular-nums ${
                           isActive ? "text-[#D4A359]" : "text-[#A8A29A]"
                         }`}
                       >

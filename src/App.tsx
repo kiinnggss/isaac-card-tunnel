@@ -203,12 +203,12 @@ export default function App() {
         setDossierProject(project);
         return;
       }
-      // Smooth 680ms camera push-in so Isaac's sideways finger tap lands cleanly before opening the project dossier
+      // Snappy 180ms camera push-in so dossier opens well within the 400ms Doherty Threshold
       setSteppingInto(true);
       stepTimerRef.current = window.setTimeout(() => {
         stepTimerRef.current = null;
         setDossierProject(project);
-      }, 680);
+      }, 180);
     },
     [prefersReducedMotion]
   );
