@@ -1,3 +1,34 @@
+const FOOTSTEP_URLS = [
+  "./audio/footstep-0.mp3",
+  "./audio/footstep-1.mp3",
+  "./audio/footstep-2.mp3",
+  "./audio/footstep-3.mp3",
+  "./audio/footstep-4.mp3",
+  "./audio/footstep-5.mp3",
+] as const;
+
+function trimLeadingSilence(ctx: AudioContext, buffer: AudioBuffer): AudioBuffer {
+  const data = buffer.getChannelData(0);
+  const threshold = 0.004;
+  let firstActive = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (Math.abs(data[i]) >= threshold) {
+      firstActive = i;
+      break;
+    }
+  }
+  const leadSamples = Math.floor(buffer.sampleRate * 0.002);
+  const start = Math.max(0, firstActive - leadSamples);
+  if (start === 0 || start >= buffer.length - 64) return buffer;
+
+  const length = buffer.length - start;
+  const trimmed = ctx.createBuffer(buffer.numberOfChannels, length, buffer.sampleRate);
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    trimmed.getChannelData(ch).set(buffer.getChannelData(ch).subarray(start));
+  }
+  return trimmed;
+}
+
 class GallerySoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -5,10 +36,67 @@ class GallerySoundEngine {
   private whooshFilter: BiquadFilterNode | null = null;
   private padFilter: BiquadFilterNode | null = null;
   private foleyNoiseBuffer: AudioBuffer | null = null;
+  private footstepBytesPromise: Promise<(ArrayBuffer | null)[]> | null = null;
+  private footstepDecodeStarted = false;
+  private leftStepBuffers: AudioBuffer[] = [];
+  private rightStepBuffers: AudioBuffer[] = [];
+  private leftStepCursor = 0;
+  private rightStepCursor = 0;
   private lastScrollSoundMs = 0;
   private ambienceStarted = false;
   private enabled = false;
   private userMuted = false;
+
+  constructor() {
+    this.prefetchFootsteps();
+  }
+
+  /** Fetch real tunnel footstep recordings early so Web Audio decode is instant on first gesture. */
+  private prefetchFootsteps(): Promise<(ArrayBuffer | null)[]> {
+    if (this.footstepBytesPromise) return this.footstepBytesPromise;
+    if (typeof window === "undefined" || typeof fetch !== "function") {
+      this.footstepBytesPromise = Promise.resolve([]);
+      return this.footstepBytesPromise;
+    }
+    this.footstepBytesPromise = Promise.all(
+      FOOTSTEP_URLS.map((url) =>
+        fetch(url)
+          .then((res) => (res.ok ? res.arrayBuffer() : null))
+          .catch(() => null)
+      )
+    );
+    return this.footstepBytesPromise;
+  }
+
+  private decodeFootsteps(ctx: AudioContext): void {
+    if (this.footstepDecodeStarted) return;
+    this.footstepDecodeStarted = true;
+    void this.prefetchFootsteps().then(async (rawList) => {
+      const decoded = await Promise.all(
+        rawList.map(async (bytes) => {
+          if (!bytes) return null;
+          try {
+            const buf = await ctx.decodeAudioData(bytes.slice(0));
+            return trimLeadingSilence(ctx, buf);
+          } catch {
+            return null;
+          }
+        })
+      );
+      const left: AudioBuffer[] = [];
+      const right: AudioBuffer[] = [];
+      decoded.forEach((buf, idx) => {
+        if (!buf) return;
+        if (idx % 2 === 0) left.push(buf);
+        else right.push(buf);
+      });
+      this.leftStepBuffers = left;
+      this.rightStepBuffers = right;
+      if (left.length === 0 && right.length === 0) {
+        this.footstepDecodeStarted = false;
+      }
+    });
+  }
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -59,6 +147,7 @@ class GallerySoundEngine {
     if (this.ctx.state === "suspended") {
       void this.ctx.resume();
     }
+    this.decodeFootsteps(this.ctx);
     return this.ctx;
   }
 
@@ -217,67 +306,49 @@ class GallerySoundEngine {
     harm.stop(now + 0.095);
   }
 
-  /** Loud, crisp sneaker-on-stone footstep synced to Isaac's left/right footstrike frames. */
+  /** Real recorded hard-sole tunnel footsteps synced to Isaac's alternating left and right strikes. */
   public playFootstep(foot: "left" | "right"): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
-    const now = ctx.currentTime;
     const isLeft = foot === "left";
+    const bank = isLeft
+      ? this.leftStepBuffers.length > 0
+        ? this.leftStepBuffers
+        : this.rightStepBuffers
+      : this.rightStepBuffers.length > 0
+        ? this.rightStepBuffers
+        : this.leftStepBuffers;
 
-    // 1. Punchy heel impact thud on matte gallery slate
-    const thud = ctx.createOscillator();
-    const thudGain = ctx.createGain();
-    thud.type = "triangle";
-    thud.frequency.setValueAtTime(isLeft ? 132 : 148, now);
-    thud.frequency.exponentialRampToValueAtTime(isLeft ? 48 : 54, now + 0.075);
-
-    thudGain.gain.setValueAtTime(0.0001, now);
-    thudGain.gain.linearRampToValueAtTime(0.95, now + 0.005);
-    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
-
-    const thudFilter = ctx.createBiquadFilter();
-    thudFilter.type = "lowpass";
-    thudFilter.frequency.value = 340;
-
-    thud.connect(thudFilter);
-    thudFilter.connect(thudGain);
-    thudGain.connect(this.masterGain);
-    thud.start(now);
-    thud.stop(now + 0.13);
-
-    // 2. Audible mid-range stone tap click so footsteps cut clearly through phone speakers
-    const tap = ctx.createOscillator();
-    const tapGain = ctx.createGain();
-    tap.type = "sine";
-    tap.frequency.setValueAtTime(isLeft ? 340 : 385, now);
-    tap.frequency.exponentialRampToValueAtTime(140, now + 0.032);
-    tapGain.gain.setValueAtTime(0.0001, now);
-    tapGain.gain.linearRampToValueAtTime(0.45, now + 0.003);
-    tapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
-    tap.connect(tapGain);
-    tapGain.connect(this.masterGain);
-    tap.start(now);
-    tap.stop(now + 0.05);
-
-    // 3. Crisp rubber-sole-on-stone scuff transient
-    if (this.foleyNoiseBuffer) {
-      const scuff = ctx.createBufferSource();
-      scuff.buffer = this.foleyNoiseBuffer;
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.setValueAtTime(isLeft ? 980 : 1180, now + 0.008);
-      bp.Q.value = 1.4;
-
-      const scuffGain = ctx.createGain();
-      scuffGain.gain.setValueAtTime(0.0001, now + 0.006);
-      scuffGain.gain.linearRampToValueAtTime(0.92, now + 0.018);
-      scuffGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
-
-      scuff.connect(bp);
-      bp.connect(scuffGain);
-      scuffGain.connect(this.masterGain);
-      scuff.start(now + 0.006, Math.random() * 1.2, 0.12);
+    if (bank.length === 0) {
+      this.decodeFootsteps(ctx);
+      return;
     }
+
+    const idx = isLeft
+      ? this.leftStepCursor++ % bank.length
+      : this.rightStepCursor++ % bank.length;
+    const buffer = bank[idx];
+    const now = ctx.currentTime;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    // Slight natural stride variation (±2.5%) so repeated steps stay human
+    src.playbackRate.value = 0.975 + Math.random() * 0.05;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(1.28 + Math.random() * 0.14, now);
+
+    src.connect(gain);
+    if (typeof ctx.createStereoPanner === "function") {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(isLeft ? -0.09 : 0.09, now);
+      gain.connect(panner);
+      panner.connect(this.masterGain);
+    } else {
+      gain.connect(this.masterGain);
+    }
+
+    src.start(now);
   }
 
   /** Loud directional hand-swipe / floating-card glide sound synced to project floor scrolling. */
