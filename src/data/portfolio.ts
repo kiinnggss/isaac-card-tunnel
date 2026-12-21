@@ -65,7 +65,7 @@ export const CRANE_BEATS = [
   {
     counter: "01 / 03",
     title: "Every card is a system.",
-    caption: "Nine production builds, one curved gallery.",
+    caption: "Ten production builds, one curved gallery.",
   },
   {
     counter: "03 / 03",
@@ -76,11 +76,51 @@ export const CRANE_BEATS = [
 
 export const TUNNEL_PROJECTS: TunnelProject[] = [
   {
-    id: "frameread",
+    id: "isaac-netops-portfolio",
     slot: "01",
+    shortName: "NetOps Portfolio",
+    title: "NetOps Portfolio",
+    subtitle: "Hardware & NetOps · Work 01",
+    tagline: "Interactive Cisco HSRP failover lab, hardware diagnostics, and agentic cursor build.",
+    summary:
+      "A monochrome, hairline-grid infrastructure portfolio focused on hardware diagnostics, Cisco switching, structured cabling, wireless radios, and fault-tolerant network topologies. Features four multiplayer agent cursors (net-agent, hw-diag, topo-bot, cable-ops) assembling the interface on load plus a live Cisco HSRP node inspector for Core-R1, Core-R2, Cat2960-SW1, Radio-AP01, and UPS-Rack01.",
+    year: "2026",
+    role: "Creator & Infrastructure Engineer",
+    category: "Hardware & Network Infrastructure",
+    liveUrl: "https://kiinnggss.github.io/isaac-netops-portfolio/",
+    repoUrl: "https://github.com/kiinnggss/isaac-netops-portfolio",
+    liveLabel: "Open NetOps Portfolio",
+    cardBg: "#EFEAE1",
+    cardInk: "#15181C",
+    cardMuted: "#58606A",
+    cardAccent: "#C2410C",
+    cardBorder: "rgba(21, 24, 28, 0.14)",
+    visualKind: "image",
+    imageSrc: "./images/netops-portfolio.webp",
+    imageAlt: "Gbodimowo Isaac Hardware and Network Infrastructure Portfolio preview",
+    metrics: [
+      { label: "HSRP Lab", value: "5 Nodes", detail: "Live Core-R1/R2 failover & IOS inspector" },
+      { label: "Agent Build", value: "4 Cursors", detail: "DOM-tracked multiplayer layout assembly" },
+      { label: "Field Scope", value: "L1 - L3", detail: "Cisco switching, radios, cabling & UPS" },
+    ],
+    tags: ["React 19", "TypeScript", "Framer Motion", "Tailwind v4", "Cisco IOS", "HSRP Failover"],
+    highlights: [
+      "Monochrome hairline-grid interface inspired by Framer MCP with a two-pane dark network node inspector.",
+      "Interactive Cisco HSRP failover lab letting visitors inspect live IOS configs on Core-R1, Core-R2, Cat2960-SW1, Radio-AP01, and UPS-Rack01.",
+      "Four tiny 9x11px agent cursors (net-agent, hw-diag, topo-bot, cable-ops) with Skip, Replay, and Cursors On/Off controls.",
+    ],
+    topology: [
+      "Core & Distribution: Dual HSRP routers (Core-R1 / Core-R2) with simulated primary gateway failover.",
+      "Access & Wireless: Catalyst 2960 switching, Radio-AP01 links, structured RJ45 runs, and UPS-Rack01 diagnostics.",
+      "Frontend Engine: React 19 + Framer Motion hairline UI deployed via GitHub Pages.",
+    ],
+  },
+  {
+    id: "frameread",
+    slot: "02",
     shortName: "FrameRead",
     title: "FrameRead",
-    subtitle: "Offline PWA · Work 01",
+    subtitle: "Offline PWA · Work 02",
     tagline: "Direct EPUB and PDF engines with a spoiler-safe Living Story Bible.",
     summary:
       "An offline-first Progressive Web App e-reader for .epub and .pdf books built for Android mobile and desktop with zero backend. Combines continuous-scroll epubjs rendering and high-DPI pdfjs-dist TextLayer alignment with single-tap Entity X-Ray, dual-deck vibe-matched audiobook soundtracks, local folder auto-sync, and offline Web Share Target intake.",
@@ -116,10 +156,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "car-pull",
-    slot: "02",
+    slot: "03",
     shortName: "CAR PULL",
     title: "CAR PULL",
-    subtitle: "Lagos Transit · Work 02",
+    subtitle: "Lagos Transit · Work 03",
     tagline: "Corridor-clustered commuter ridesharing built for Lagos arterial highways.",
     summary:
       "A peer-to-peer commuter ridesharing architecture tailored to Lagos traffic corridors including Third Mainland Bridge, Ikorodu Road, and Lekki-Epe Expressway. Clusters commuters by geospatial polygons, calculates automated route-split pricing, and streamlines driver pickups with a one-tap cockpit.",
@@ -156,10 +196,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "crystal",
-    slot: "03",
+    slot: "04",
     shortName: "Crystal Vault",
     title: "Crystal Vault",
-    subtitle: "Media Telemetry · Work 03",
+    subtitle: "Media Telemetry · Work 04",
     tagline: "Frosted telemetry gauges, HTTP 206 streaming, and a device-isolated PIN vault.",
     summary:
       "A mobile-first video extraction and private media management PWA pairing a FastAPI backend with Server-Sent Events telemetry, parallel 8-worker downloads, HTTP 206 byte-range scrubbing, IndexedDB local vault storage, and tokenized M3U playlists for external VLC playback.",
@@ -194,10 +234,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "sabbath-light",
-    slot: "04",
+    slot: "05",
     shortName: "Sabbath Light",
     title: "Sabbath Light",
-    subtitle: "Worship & Study · Work 04",
+    subtitle: "Worship & Study · Work 05",
     tagline: "695 offline piano-rendered hymns, six Bible translations, and Sabbath School.",
     summary:
       "An offline-capable React 19 PWA uniting the 1985 Seventh-day Adventist Hymnal (#1-920) with on-device Salamander Grand Piano and Church Organ MIDI synthesis, three-edition Sabbath School quarterlies, a six-translation Bible reader, and IndexedDB study notes with JSON export.",
@@ -234,10 +274,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "narc-website",
-    slot: "05",
+    slot: "06",
     shortName: "NARC Portal",
     title: "NARC Portal",
-    subtitle: "Civic Web · Work 05",
+    subtitle: "Civic Web · Work 06",
     tagline: "Zero-build ceremonial portal with Nigerian state validation and Sheets intake.",
     summary:
       "A zero-backend informational and free recruitment website for the Nigerian Action Rangers Corps hosted on GitHub Pages. Built with semantic HTML5, ceremonial forest-green and gold CSS, a keyboard-navigable gallery lightbox, and a Google Apps Script intake bridge.",
@@ -273,10 +313,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "antigravity-mobile",
-    slot: "06",
+    slot: "07",
     shortName: "Antigravity Voice",
     title: "Antigravity Voice",
-    subtitle: "AI Systems · Work 06",
+    subtitle: "AI Systems · Work 07",
     tagline: "Zero-build voice PWA and FastAPI supervisor for hands-free workstation control.",
     summary:
       "A mobile-first voice controller and streaming supervisor enabling continuous interaction with a Linux AI workstation from a phone. Combines Web Speech dictation, synthesized spoken replies, a live terminal drawer, HMAC SHA-256 auth, and one-scan Cloudflare Quick Tunnels.",
@@ -311,10 +351,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "cisco-defense",
-    slot: "07",
+    slot: "08",
     shortName: "Cisco Defense",
     title: "Cisco Defense",
-    subtitle: "Enterprise NetOps · Work 07",
+    subtitle: "Enterprise NetOps · Work 08",
     tagline: "Three-tier multi-VLAN topology with HSRP v2 failover and extended ACLs.",
     summary:
       "A fault-tolerant enterprise infrastructure modeled in Cisco Packet Tracer to CCNA 200-301 standards. Implements Core-Distribution-Access segmentation, 802.1Q Router-on-a-Stick, HSRP v2 dual-gateway redundancy, dynamic NAT overload (PAT), sticky MAC port security, and server-farm ACLs.",
@@ -349,10 +389,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "ccna-studio",
-    slot: "08",
+    slot: "09",
     shortName: "CCNA Studio",
     title: "CCNA Studio",
-    subtitle: "Interactive Labs · Work 08",
+    subtitle: "Interactive Labs · Work 09",
     tagline: "Hands-on routing, subnetting, and CLI lab workbench for network engineers.",
     summary:
       "A browser-based study and lab platform built to practice Cisco IOS configuration, CIDR subnetting, VLAN trunking, and packet-path reasoning without heavyweight VM overhead.",
@@ -386,10 +426,10 @@ export const TUNNEL_PROJECTS: TunnelProject[] = [
   },
   {
     id: "isaac-profile",
-    slot: "09",
+    slot: "10",
     shortName: "About Isaac",
     title: "Isaac Gbodimowo",
-    subtitle: "Profile & Resume · Work 09",
+    subtitle: "Profile & Resume · Work 10",
     tagline: "Software engineering meets physical-layer infrastructure in Lagos, Nigeria.",
     summary:
       "B.Sc. Computer Science graduate from Babcock University combining full-stack TypeScript and Python systems with hands-on Cisco switching, wireless radios, structured cabling, and hardware diagnostics at Tosett Agro Allied Industry.",

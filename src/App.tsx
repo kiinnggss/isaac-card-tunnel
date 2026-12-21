@@ -510,7 +510,7 @@ export default function App() {
             <div className="pointer-events-auto flex flex-col items-start md:items-end">
               <div className="flex items-center gap-3 font-mono text-[11px] tracking-[0.16em] text-[#D8D2C7]">
                 <span>
-                  {activeProject.slot} / 0{TUNNEL_PROJECTS.length}
+                  {activeProject.slot} / {String(TUNNEL_PROJECTS.length).padStart(2, "0")}
                 </span>
                 <span className="h-px w-8 bg-white/45" />
               </div>

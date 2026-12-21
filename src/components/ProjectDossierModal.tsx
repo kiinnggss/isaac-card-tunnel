@@ -44,7 +44,7 @@ export function ProjectDossierModal({
         {/* Sticky top bar */}
         <div className="sticky top-0 z-20 flex items-center justify-between border-b border-white/10 bg-[#0D0D0F]/92 px-6 py-4 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.18em] text-[#A8A29A]">
-            <span className="text-[#D4A359]">{project.slot} / 09</span>
+            <span className="text-[#D4A359]">{project.slot} / 10</span>
             <span>·</span>
             <span>{project.category}</span>
           </div>

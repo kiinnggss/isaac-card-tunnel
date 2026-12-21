@@ -70,7 +70,7 @@ export function IndexOverlay({
           {/* Left: Works index */}
           <div className="lg:col-span-7">
             <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#A8A29A]">
-              Exhibition Index (01 - 09)
+              Exhibition Index (01 - {String(projects.length).padStart(2, "0")})
             </div>
             <div className="mt-4 divide-y divide-white/10 border-y border-white/10">
               {projects.map((project, idx) => {
