@@ -57,7 +57,7 @@ export default function App() {
 
   const [renderProgress, setRenderProgress] = useState<number>(initialProgress);
   const [pointer, setPointer] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [soundOn, setSoundOn] = useState<boolean>(false);
+  const [soundOn, setSoundOn] = useState<boolean>(true);
   const [indexOpen, setIndexOpen] = useState<boolean>(false);
   const [dossierProject, setDossierProject] = useState<TunnelProject | null>(null);
   const [steppingInto, setSteppingInto] = useState<boolean>(false);
@@ -68,18 +68,28 @@ export default function App() {
   const modalOpen = indexOpen || dossierProject !== null;
 
   useEffect(() => {
-    const unlock = () => {
+    // Attempt default-on audio immediately on load; if the browser suspends autoplay,
+    // any touch, click, scroll, or keypress resumes AudioContext cleanly.
+    gallerySound.enable(false);
+
+    const unlock = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("[data-sound-toggle]")) return;
       if (gallerySound.unlockOnGesture()) {
         setSoundOn(true);
       }
     };
     window.addEventListener("touchstart", unlock, { passive: true });
+    window.addEventListener("touchend", unlock, { passive: true });
     window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("click", unlock, { passive: true });
     window.addEventListener("wheel", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
     return () => {
       window.removeEventListener("touchstart", unlock);
+      window.removeEventListener("touchend", unlock);
       window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("click", unlock);
       window.removeEventListener("wheel", unlock);
       window.removeEventListener("keydown", unlock);
       if (stepTimerRef.current !== null) window.clearTimeout(stepTimerRef.current);
@@ -332,7 +342,7 @@ export default function App() {
     setIndexOpen(false);
     setDossierProject(null);
     setSteppingInto(false);
-    if (!gallerySound.isEnabled()) {
+    if (!gallerySound.isUserMuted()) {
       gallerySound.enable(false);
       setSoundOn(true);
     }
@@ -428,6 +438,7 @@ export default function App() {
 
           <button
             type="button"
+            data-sound-toggle="true"
             onClick={handleToggleSound}
             aria-pressed={soundOn}
             className="cursor-pointer font-sans text-xs tracking-[0.05em] text-[#F5F2EB]/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)] transition hover:text-white"

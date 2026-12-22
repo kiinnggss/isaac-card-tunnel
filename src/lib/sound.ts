@@ -121,7 +121,7 @@ class GallerySoundEngine {
   private rightStepCursor = 0;
   private lastScrollSoundMs = 0;
   private ambienceStarted = false;
-  private enabled = false;
+  private enabled = true;
   private userMuted = false;
 
   constructor() {
@@ -185,19 +185,27 @@ class GallerySoundEngine {
 
   public toggle(): boolean {
     if (this.enabled) {
+      // If browser autoplay kept AudioContext suspended, clicking the Sound button wakes audio instead of muting silence.
+      if (this.ctx && this.ctx.state !== "running") {
+        this.userMuted = false;
+        this.enable(true);
+        return true;
+      }
       this.userMuted = true;
       this.disable();
       return false;
     }
     this.userMuted = false;
-    this.enable();
+    this.enable(true);
     return true;
   }
 
-  /** Automatically start sound on the first user gesture unless the visitor explicitly muted it. */
+  /** Start or resume sound on the first user gesture unless the visitor explicitly muted it. */
   public unlockOnGesture(): boolean {
-    if (this.userMuted || this.enabled) return this.enabled;
-    this.enable(false);
+    if (this.userMuted) return false;
+    if (!this.ctx || !this.ambienceStarted || !this.enabled || this.ctx.state !== "running") {
+      this.enable(false);
+    }
     return this.enabled;
   }
 
@@ -336,7 +344,13 @@ class GallerySoundEngine {
     this.masterGain.gain.setTargetAtTime(0.82, now, 0.22);
 
     if (playConfirm) {
-      this.playTick(520);
+      if (ctx.state === "running") {
+        this.playTick(520);
+      } else {
+        void ctx.resume().then(() => {
+          if (this.enabled) this.playTick(520);
+        });
+      }
     }
   }
 
@@ -363,7 +377,7 @@ class GallerySoundEngine {
   }
 
   public playTick(freq = 390): void {
-    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== "running") return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
@@ -402,7 +416,7 @@ class GallerySoundEngine {
    * @param isSettling Softer weight-plant step when stopping to turn sideways
    */
   public playFootstep(foot: "left" | "right", depth = 0, isSettling = false): void {
-    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== "running") return;
     const ctx = this.ctx;
     const isLeft = foot === "left";
     const d = Math.min(1, Math.max(0, depth));
@@ -471,7 +485,7 @@ class GallerySoundEngine {
 
   /** Loud directional hand-swipe / floating-card glide sound synced to project floor scrolling. */
   public playCardScroll(direction: 1 | -1, intensity = 0.6): void {
-    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== "running") return;
     const nowMs = performance.now();
     if (nowMs - this.lastScrollSoundMs < 90) return;
     this.lastScrollSoundMs = nowMs;
@@ -525,7 +539,7 @@ class GallerySoundEngine {
 
   /** Soft airy chime when Isaac turns to inspect the opposite side. */
   public playLookTurn(): void {
-    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== "running") return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
@@ -546,7 +560,7 @@ class GallerySoundEngine {
   }
 
   public playStepInside(): void {
-    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== "running") return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
